@@ -13,6 +13,7 @@ import typer
 from medrag import __version__
 from medrag.config import load_settings
 from medrag.doctor import run_checks
+from medrag.index.chunk import ChunkConfig, build_chunks
 from medrag.ingest.build import build_corpus
 from medrag.ingest.download import DownloadError, PubMedDownloader
 from medrag.llm import LLMError, build_client
@@ -142,6 +143,40 @@ def ingest(
         width = max(len(k) for k in counts)
         for key, value in counts.items():
             typer.echo(f"  {key:<{width}}  {value:>9,}")
+    typer.secho(
+        f"[{result.seconds:.1f}s  peak memory {_peak_memory_mb():.0f} MB]",
+        fg=typer.colors.BRIGHT_BLACK,
+        err=True,
+    )
+
+
+@app.command()
+def chunk(
+    corpus: Annotated[
+        Path | None, typer.Option(help="Corpus folder (default: <data_dir>/corpus).")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Output folder (default: index.chunks_dir).")
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Rebuild even if the chunks are up to date.")] = False,
+) -> None:
+    """Split the corpus into chunks that fit the embedding model (parquet shards + manifest)."""
+    settings = load_settings()
+    s = settings.index
+    corpus_dir = corpus or settings.data_dir / "corpus"
+    out_dir = out or s.chunks_dir
+    cfg = ChunkConfig(s.max_tokens, s.overlap_sentences, s.chunk_shard_rows)
+    try:
+        result = build_chunks(corpus_dir, out_dir, cfg, force=force)
+    except FileNotFoundError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    m = result.manifest
+    state = "up to date" if result.up_to_date else "written"
+    typer.echo(
+        f"Chunks in {out_dir} {state}: {m['documents']:,} documents -> {m['chunks']:,} chunks "
+        f"({m['split_documents']:,} documents split, {m['over_budget_chunks']:,} over the window)"
+    )
     typer.secho(
         f"[{result.seconds:.1f}s  peak memory {_peak_memory_mb():.0f} MB]",
         fg=typer.colors.BRIGHT_BLACK,

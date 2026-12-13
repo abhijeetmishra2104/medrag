@@ -74,3 +74,22 @@ ingest:
   drop_truncated: true        # abstracts the publisher cut off with "[...]"
   near_duplicate_threshold: 0.8
   shard_rows: 50000           # documents per parquet file
+
+index:
+  max_tokens: 512             # bge window incl. [CLS]/[SEP]; longer title+abstract is split
+  overlap_sentences: 1
+  chunk_shard_rows: 25000     # chunks per parquet file = one checkpoint of the embedding job
+  chunks_dir: data/chunks
+  vectors_dir: data/vectors
+  embed_model: BAAI/bge-base-en-v1.5
+  query_prefix: "Represent this sentence for searching relevant passages: "
+  embed_batch_size: 32
+  device: null                # cpu | mps | cuda; null = best available
+  qdrant_url: http://localhost:6333
+  collection: medrag_chunks
+  hnsw_m: 16
+  hnsw_ef_construct: 100
+  search_ef: 128
+  quantization: scalar        # none | scalar | binary
+  oversampling: 2.0
+  rescore: true

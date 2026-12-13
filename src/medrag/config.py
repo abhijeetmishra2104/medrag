@@ -146,6 +146,34 @@ class IngestSettings(BaseModel):
     shard_rows: int = Field(default=50_000, gt=0)
 
 
+QuantizationKind = Literal["none", "scalar", "binary"]
+
+
+class IndexSettings(BaseModel):
+    """Chunking, embedding and the vector store. Chunk or model changes need a re-embed and re-index."""
+
+    max_tokens: int = Field(default=512, gt=16)
+    """The embedding model's window, special tokens included. Longer documents are split."""
+    overlap_sentences: int = Field(default=1, ge=0)
+    chunk_shard_rows: int = Field(default=25_000, gt=0)
+    chunks_dir: Path = Path("data/chunks")
+    vectors_dir: Path = Path("data/vectors")
+    embed_model: str = "BAAI/bge-base-en-v1.5"
+    query_prefix: str = "Represent this sentence for searching relevant passages: "
+    """Added to queries only (never to passages), as the model card asks."""
+    embed_batch_size: int = Field(default=32, gt=0)
+    device: str | None = None
+    """cpu, mps or cuda. None picks the best one available."""
+    qdrant_url: str = "http://localhost:6333"
+    collection: str = "medrag_chunks"
+    hnsw_m: int = Field(default=16, gt=1)
+    hnsw_ef_construct: int = Field(default=100, gt=0)
+    search_ef: int = Field(default=128, gt=0)
+    quantization: QuantizationKind = "scalar"
+    oversampling: float = Field(default=2.0, ge=1)
+    rescore: bool = True
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MEDRAG_",
@@ -160,6 +188,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     llm: LLMSettings = Field(default_factory=LLMSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
+    index: IndexSettings = Field(default_factory=IndexSettings)
 
     # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.
     groq_api_key: SecretStr | None = Field(
