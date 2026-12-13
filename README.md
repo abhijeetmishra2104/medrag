@@ -6,8 +6,9 @@ papers and a language model writes an answer that cites them.
 > **Research answers, not medical advice.** MedRAG summarises published research. It does not diagnose,
 > treat or give personal medical advice. Talk to a qualified clinician about your own health.
 
-Work in progress. Today the repo holds the project scaffold: configuration, a command-line tool and a
-provider-agnostic language-model client with a disk cache. Data, retrieval and evaluation come next.
+Work in progress. Today the repo holds the project scaffold (configuration, a command-line tool, a
+provider-agnostic language-model client with a disk cache) and the corpus pipeline. Retrieval and evaluation
+come next.
 
 ## Setup
 
@@ -31,3 +32,17 @@ MEDRAG_LLM__PROVIDER=ollama uv run medrag llm "Say hello"   # local model throug
 ```
 
 Responses are cached on disk, so the same request twice makes only one network call.
+
+## Corpus
+
+The corpus is 264,503 English PubMed abstracts, mostly from 2025, built from the U.S. National Library of
+Medicine's PubMed baseline files. The data is not stored in this repo; one command re-creates it:
+
+```bash
+uv run medrag ingest                  # download, clean, deduplicate -> data/corpus/*.parquet + manifest.json
+uv run medrag ingest --limit 20000    # a small corpus for quick experiments
+uv run python scripts/corpus_stats.py # statistics as Markdown tables
+```
+
+Re-running with the same settings changes nothing. Sources, licence terms, filtering rules, counts and
+known biases are in [docs/DATA_CARD.md](docs/DATA_CARD.md). Source: U.S. National Library of Medicine, PubMed.
