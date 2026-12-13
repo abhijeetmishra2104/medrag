@@ -204,3 +204,20 @@ def test_cli_ingest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fetcher: Fa
     second = runner.invoke(cli.app, ["ingest"])
     assert "up to date (5 documents)" in second.stdout
     assert (tmp_path / "data" / "corpus" / "manifest.json").exists()
+
+
+def test_candidate_signatures_span_blocks() -> None:
+    import numpy as np
+
+    from medrag.ingest.build import _BLOCK_ROWS, _Candidates
+
+    cands = _Candidates()
+    assert cands.signatures().shape == (0, 128)
+    n = _BLOCK_ROWS + 5
+    for i in range(n):
+        cands.add(i, np.full(128, i, dtype=np.uint32), [i + 1] if i == 3 else [])
+    sigs = cands.signatures()
+    assert sigs.shape == (n, 128)
+    assert sigs[-1, 0] == n - 1
+    assert len(cands.blocks) == 2
+    assert cands.update_in == {3: [4]}

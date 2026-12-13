@@ -110,26 +110,37 @@ class _FileStats:
     candidates: int = 0
 
 
+_BLOCK_ROWS = 16_384
+
+
 @dataclass
 class _Candidates:
-    """What pass 1 keeps in memory for each surviving document: tiny, so memory stays flat."""
+    """What pass 1 keeps in memory per surviving document: its PMID and a 512-byte signature.
+
+    Signatures live in fixed blocks of 16,384 rows. A single array that doubles when full would, at the
+    moment it grows, hold the old copy and a new one twice as large (about 400 MB at 260,000 rows).
+    """
 
     pmids: list[int] = field(default_factory=list)
     update_in: dict[int, list[int]] = field(default_factory=dict)
-    signatures: np.ndarray = field(default_factory=lambda: np.empty((0, 0), dtype=np.uint32))
+    blocks: list[np.ndarray] = field(default_factory=list)
     count: int = 0
 
     def add(self, pmid: int, signature: np.ndarray, update_in: list[int]) -> None:
-        if self.signatures.shape[0] == self.count:  # grow by doubling, like a Python list
-            grown = np.empty((max(1024, 2 * self.count), signature.shape[0]), dtype=np.uint32)
-            if self.count:
-                grown[: self.count] = self.signatures[: self.count]
-            self.signatures = grown
-        self.signatures[self.count] = signature
+        row = self.count % _BLOCK_ROWS
+        if row == 0:
+            self.blocks.append(np.empty((_BLOCK_ROWS, signature.shape[0]), dtype=np.uint32))
+        self.blocks[-1][row] = signature
         self.pmids.append(pmid)
         if update_in:
             self.update_in[self.count] = update_in
         self.count += 1
+
+    def signatures(self) -> np.ndarray:
+        """All signatures as one (count, num_perm) array. A temporary copy: drop it after use."""
+        if not self.blocks:
+            return np.empty((0, MinHasher().num_perm), dtype=np.uint32)
+        return np.concatenate(self.blocks)[: self.count]
 
 
 def _clean_config(s: IngestSettings) -> CleanConfig:
@@ -306,9 +317,7 @@ def _drops(cands: _Candidates, hasher: MinHasher, threshold: float) -> tuple[set
     superseded = {
         i for i, targets in cands.update_in.items() if any(t in position for t in targets)
     }
-    near: list[NearDuplicate] = find_near_duplicates(
-        cands.signatures[: cands.count], hasher, threshold
-    )
+    near: list[NearDuplicate] = find_near_duplicates(cands.signatures(), hasher, threshold)
     near = [d for d in near if d.dropped not in superseded]
     audit = [
         {
@@ -331,6 +340,25 @@ def build_corpus(
     """Build (or confirm) the corpus in ``out_dir``. See the module docstring for the steps."""
     start = time.perf_counter()
     fp = fingerprint(settings, limit)
+    previous_pool = pa.default_memory_pool()
+    # pyarrow's default allocator (mimalloc) keeps freed memory for reuse. Over 265 batches that
+    # doubled the peak memory of a full build (940 MB against 477 MB measured with the system one).
+    pa.set_memory_pool(pa.system_memory_pool())
+    try:
+        return _build(settings, out_dir, fetcher, limit, force, fp, start)
+    finally:
+        pa.set_memory_pool(previous_pool)
+
+
+def _build(
+    settings: IngestSettings,
+    out_dir: Path,
+    fetcher: Fetcher,
+    limit: int | None,
+    force: bool,
+    fp: str,
+    start: float,
+) -> BuildResult:
     if not force and (existing := is_up_to_date(out_dir, fp)) is not None:
         log.info("ingest.up_to_date", extra={"fields": {"out": str(out_dir)}})
         return BuildResult(out_dir, True, existing, time.perf_counter() - start)
