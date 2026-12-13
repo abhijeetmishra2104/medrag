@@ -1,0 +1,67 @@
+"""Shared types for language-model calls.
+
+A *provider* knows how to talk to one service (Groq, Ollama, ...). It does one thing: send a request and
+return the reply. Everything else (cache, retries, rate limits, fallback) lives once in ``LLMClient``, so a
+new provider is one small class.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, TypedDict
+
+
+class Message(TypedDict):
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+@dataclass(frozen=True)
+class LLMResponse:
+    text: str
+    provider: str
+    model: str
+    usage: dict[str, int] = field(default_factory=dict)
+    cached: bool = False
+
+
+class LLMError(Exception):
+    """A call failed and trying again will not help (bad key, bad request, unknown model)."""
+
+
+class RetryableError(LLMError):
+    """A call failed in a way that may pass on a later try (rate limit, server error, timeout)."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+        """Seconds the provider asked us to wait, from its ``Retry-After`` header, if any."""
+
+
+class Provider(Protocol):
+    """One language-model service. Implementations make exactly one attempt per call."""
+
+    name: str
+    model: str
+
+    def generate(self, messages: list[Message], params: dict[str, Any]) -> LLMResponse: ...
+
+    def stream(self, messages: list[Message], params: dict[str, Any]) -> Iterator[str]: ...
+
+
+def status_error(provider: str, status: int, body: str, retry_after: str | None) -> LLMError:
+    """Turn an HTTP error status into the right error type.
+
+    429 (too many requests), 408 (timeout) and 5xx (server trouble) are worth retrying; other 4xx are not.
+    """
+    message = f"{provider} returned HTTP {status}: {body[:300]}"
+    if status in (408, 409, 429) or status >= 500:
+        wait: float | None = None
+        if retry_after:
+            try:
+                wait = float(retry_after)
+            except ValueError:
+                wait = None
+        return RetryableError(message, retry_after=wait)
+    return LLMError(message)
