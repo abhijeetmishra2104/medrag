@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -82,19 +83,66 @@ def run(user: str, resume: bool) -> None:
     sh(KAGGLE, "kernels", "push", "-p", str(stage))
 
 
-def fetch(user: str, out: Path) -> None:
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def fetch(user: str, out: Path, attempts: int = 5) -> None:
+    """Download the vectors one file at a time; files already here with the right SHA-256 are kept.
+
+    Kaggle's output download can drop on a slow line, so each file is fetched on its own and retried.
+    """
     tmp = STAGE / "output"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    sh(KAGGLE, "kernels", "output", f"{user}/{KERNEL}", "-p", str(tmp))
     src = tmp / "vectors"
+    src.mkdir(parents=True, exist_ok=True)
+    ref = f"{user}/{KERNEL}"
+
+    def get(pattern: str) -> None:
+        for i in range(attempts):
+            r = subprocess.run(
+                [
+                    KAGGLE,
+                    "kernels",
+                    "output",
+                    ref,
+                    "-p",
+                    str(tmp),
+                    "-q",
+                    "-o",
+                    "--file-pattern",
+                    pattern,
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if r.returncode == 0:
+                return
+            print(f"  retry {i + 1} for {pattern}: {r.stderr.strip()[-200:]}", file=sys.stderr)
+        raise SystemExit(f"could not download {pattern}")
+
+    get(r"manifest\.json$")
     manifest = json.loads((src / "manifest.json").read_text())
+    for o in manifest["outputs"]:
+        name = o["path"]
+        path = src / name
+        if path.exists() and _sha256(path) == o["sha256"]:
+            continue
+        print(f"downloading {name}", file=sys.stderr)
+        get(re.escape(name) + "$")
+        if _sha256(path) != o["sha256"]:
+            raise SystemExit(f"{name}: SHA-256 does not match the manifest")
     if not manifest["complete"]:
         print(f"warning: only {manifest['vectors']:,} of {manifest['chunks_total']:,} chunks done")
     shutil.rmtree(out, ignore_errors=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(out))
-    print(f"{manifest['vectors']:,} vectors ({manifest['model']}) in {out}")
+    print(f"{manifest['vectors']:,} vectors ({manifest['model']}) in {out}, all SHA-256 checked")
 
 
 def main() -> None:
