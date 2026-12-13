@@ -8,7 +8,9 @@ license = { text = "MIT" }
 authors = [{ name = "abhijeetmishra2104" }]
 dependencies = [
     "httpx>=0.27",
+    "numpy>=2.5.5",
     "psutil>=6.0",
+    "pyarrow>=26.0.1",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
     "pyyaml>=6.0",
