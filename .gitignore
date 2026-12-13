@@ -1,0 +1,26 @@
+# data, indexes, models: re-created by scripts, never committed
+data/
+artifacts/
+models/
+qdrant_storage/
+*.parquet
+*.safetensors
+*.bin
+
+# caches
+.cache/
+.llm_cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# misc
+.DS_Store
+.ipynb_checkpoints/
