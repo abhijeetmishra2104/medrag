@@ -45,4 +45,5 @@ download time is not included (each 75 MB file took 8.5–9.0 s to download here
 |----|------|-----|-----------|---------------|------------------|--------|---------|
 | C1 | 2026-12-13 | 20k limit, forced rebuild | 20,000 | 18.46 | 303 | 4805eab | `/usr/bin/time -l .venv/bin/medrag ingest --limit 20000 --out data/corpus-20k --force` |
 | C2 | 2026-12-13 | full, forced rebuild | 264,503 | 198.29 | 524 | 4805eab | `/usr/bin/time -l .venv/bin/medrag ingest --force` |
-| C3 | 2026-12-13 | full, re-run with nothing to do | 264,503 | 0.54 | 81 | 4805eab | `/usr/bin/time -l .venv/bin/medrag ingest` |
+| C3 | 2026-12-13 | full, re-run with nothing to do | 264,503 | 0.63 | 83 | cf19639 | `/usr/bin/time -l .venv/bin/medrag ingest` |
+| C4 | 2026-12-13 | 20k limit, into an empty folder | 20,000 | 23.36 | 282 | cf19639 | `/usr/bin/time -l .venv/bin/medrag ingest --limit 20000 --out data/corpus-20k` |
