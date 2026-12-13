@@ -147,12 +147,18 @@ def check_api_keys(settings: Settings, online: bool = True, timeout: float = 10.
     return checks
 
 
+def _uses_ollama(settings: Settings) -> bool:
+    """True when the main or fallback provider is a local Ollama model."""
+    names = [settings.llm.provider, settings.llm.fallback]
+    return any(n and settings.llm.providers[n].kind == "ollama" for n in names)
+
+
 def run_checks(settings: Settings, online: bool = True) -> list[Check]:
     return [
         check_python(),
         Check("config", "ok", f"provider={settings.llm.provider} fallback={settings.llm.fallback}"),
         *check_api_keys(settings, online=online),
-        check_ollama(settings),
+        *([check_ollama(settings)] if _uses_ollama(settings) else []),
         check_disk(),
         check_ram(),
     ]

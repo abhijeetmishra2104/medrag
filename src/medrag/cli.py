@@ -41,7 +41,7 @@ def version() -> None:
 def doctor(
     offline: Annotated[bool, typer.Option(help="Skip checks that call a hosted provider.")] = False,
 ) -> None:
-    """Check Python, configuration, API keys, Ollama, free disk and RAM."""
+    """Check Python, configuration, API keys, Ollama (when used), free disk and RAM."""
     checks = run_checks(load_settings(), online=not offline)
     width = max(len(c.name) for c in checks)
     for c in checks:

@@ -16,7 +16,7 @@ def write(path: Path, text: str) -> Path:
 def test_defaults_without_any_file(tmp_path: Path) -> None:
     s = load_settings(config_path=tmp_path / "missing.yaml", env_file=None)
     assert s.llm.provider == "groq"
-    assert s.llm.fallback == "ollama"
+    assert s.llm.fallback == "nvidia"
     assert s.llm.providers["groq"].tokens_per_minute == 8000
     assert s.groq_api_key is None
 
@@ -82,3 +82,12 @@ def test_fallback_can_be_turned_off_from_env(
 ) -> None:
     monkeypatch.setenv("MEDRAG_LLM__FALLBACK", value)
     assert load_settings(config_path=tmp_path / "none.yaml", env_file=None).llm.fallback is None
+
+
+def test_nvidia_key_is_read_for_the_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    s = load_settings(config_path=tmp_path / "missing.yaml", env_file=None)
+    assert s.api_key_for("nvidia") == "nvapi-test"
+    assert s.llm.providers["nvidia"].kind == "openai_compatible"

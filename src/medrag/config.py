@@ -27,7 +27,7 @@ from pydantic_settings import (
 
 DEFAULT_CONFIG_PATH = Path("configs/default.yaml")
 
-ProviderName = Literal["groq", "gemini", "openrouter", "ollama"]
+ProviderName = Literal["groq", "nvidia", "gemini", "openrouter", "ollama"]
 ProviderKind = Literal["openai_compatible", "ollama"]
 
 
@@ -71,6 +71,12 @@ def _default_providers() -> dict[str, ProviderSettings]:
             tokens_per_minute=8000,
             extra_body={"reasoning_effort": "low"},
         ),
+        "nvidia": ProviderSettings(
+            base_url="https://integrate.api.nvidia.com/v1",
+            model="nvidia/nemotron-3-ultra-550b-a55b",
+            api_key_name="nvidia_api_key",
+            requests_per_minute=30,
+        ),
         "gemini": ProviderSettings(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai",
             model="gemini-2.5-flash-lite",
@@ -96,7 +102,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
 
 class LLMSettings(BaseModel):
     provider: ProviderName = "groq"
-    fallback: ProviderName | None = "ollama"
+    fallback: ProviderName | None = "nvidia"
     """Provider to try when the main one keeps failing after all retries. None turns this off."""
     temperature: float = Field(default=0.0, ge=0)
     max_tokens: int = Field(default=512, gt=0)
@@ -137,6 +143,9 @@ class Settings(BaseSettings):
     # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.
     groq_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GROQ_API_KEY", "groq_api_key")
+    )
+    nvidia_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY", "nvidia_api_key")
     )
     gemini_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "gemini_api_key")
