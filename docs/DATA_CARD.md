@@ -12,7 +12,7 @@
 | Source | PubMed 2026 annual baseline from the U.S. National Library of Medicine (NLM), 10 files: `pubmed26n1291` to `pubmed26n1300` |
 | Time span | 96.6% published in 2025; 98% of PMIDs lie between 40,301,759 and 40,598,910 |
 | Format | 6 parquet files of up to 50,000 rows (zstd), 351 MB, plus `manifest.json` |
-| Rebuild | `uv run medrag ingest`: 1.1 GB of downloads; 296 s on an Apple M3 laptop including downloads, 179–198 s when the files are already on disk; peak memory 524 MB |
+| Rebuild | `uv run medrag ingest`: 10 downloads of about 75 MB (1.1 GB, 8.5–9.0 s each here); then 198 s and 524 MB peak memory on an Apple M3 laptop |
 | Not in the repo | The data itself. Only the code that re-creates it is committed |
 
 ## Source and licence
