@@ -1,0 +1,180 @@
+"""Typed settings.
+
+Values come from four places. When the same value is set in more than one, the first one wins:
+
+1. keyword arguments passed to ``load_settings`` (used by tests),
+2. environment variables, prefixed ``MEDRAG_`` with ``__`` between nested names
+   (``MEDRAG_LLM__PROVIDER=ollama`` sets ``settings.llm.provider``),
+3. the ``.env`` file (same names as the environment variables, plus the provider API keys),
+4. the YAML config file (``configs/default.yaml`` unless ``MEDRAG_CONFIG`` points elsewhere).
+
+Anything not set anywhere falls back to the defaults below.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import AliasChoices, BaseModel, Field, SecretStr, model_validator
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
+
+DEFAULT_CONFIG_PATH = Path("configs/default.yaml")
+
+ProviderName = Literal["groq", "gemini", "openrouter", "ollama"]
+ProviderKind = Literal["openai_compatible", "ollama"]
+
+
+class ProviderSettings(BaseModel):
+    """How to reach one language-model provider."""
+
+    kind: ProviderKind = "openai_compatible"
+    base_url: str
+    model: str
+    api_key_name: str | None = None
+    """Which ``Settings`` field holds the key, for example ``groq_api_key``. None means no key."""
+    requests_per_minute: float = Field(default=30.0, gt=0)
+    tokens_per_minute: float | None = Field(default=None, gt=0)
+    """Free tiers often cap tokens per minute as well as requests. None means no token cap."""
+    timeout_s: float = Field(default=60.0, gt=0)
+    keep_alive: str | None = None
+    """Ollama only: how long the model stays in memory after a call ("5m", "0" = unload at once).
+    Sent with every request, so it overrides a server-wide OLLAMA_KEEP_ALIVE. Not part of the cache key."""
+    extra_body: dict[str, object] = Field(default_factory=dict)
+    """Extra request fields sent as-is (for example ``think: false`` for Ollama). Part of the cache key."""
+
+
+class CacheSettings(BaseModel):
+    enabled: bool = True
+    path: Path = Path(".llm_cache/llm.sqlite")
+
+
+class RetrySettings(BaseModel):
+    max_attempts: int = Field(default=5, ge=1)
+    base_delay_s: float = Field(default=1.0, ge=0)
+    max_delay_s: float = Field(default=30.0, ge=0)
+
+
+def _default_providers() -> dict[str, ProviderSettings]:
+    return {
+        "groq": ProviderSettings(
+            base_url="https://api.groq.com/openai/v1",
+            model="openai/gpt-oss-120b",
+            api_key_name="groq_api_key",
+            requests_per_minute=30,
+            tokens_per_minute=8000,
+            extra_body={"reasoning_effort": "low"},
+        ),
+        "gemini": ProviderSettings(
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            model="gemini-2.5-flash-lite",
+            api_key_name="gemini_api_key",
+            requests_per_minute=10,
+        ),
+        "openrouter": ProviderSettings(
+            base_url="https://openrouter.ai/api/v1",
+            model="google/gemma-4-31b-it:free",
+            api_key_name="openrouter_api_key",
+            requests_per_minute=20,
+        ),
+        "ollama": ProviderSettings(
+            kind="ollama",
+            base_url="http://localhost:11434",
+            model="qwen3:4b-instruct",
+            requests_per_minute=600,
+            timeout_s=300,
+            keep_alive="5m",
+        ),
+    }
+
+
+class LLMSettings(BaseModel):
+    provider: ProviderName = "groq"
+    fallback: ProviderName | None = "ollama"
+    """Provider to try when the main one keeps failing after all retries. None turns this off."""
+    temperature: float = Field(default=0.0, ge=0)
+    max_tokens: int = Field(default=512, gt=0)
+    providers: dict[str, ProviderSettings] = Field(default_factory=_default_providers)
+    cache: CacheSettings = Field(default_factory=CacheSettings)
+    retry: RetrySettings = Field(default_factory=RetrySettings)
+
+    @model_validator(mode="after")
+    def _known_providers(self) -> LLMSettings:
+        for name in (self.provider, self.fallback):
+            if name is not None and name not in self.providers:
+                raise ValueError(f"provider {name!r} has no entry under llm.providers")
+        return self
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="MEDRAG_",
+        env_nested_delimiter="__",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    log_level: str = "INFO"
+    log_json: bool = False
+    data_dir: Path = Path("data")
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+
+    # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.
+    groq_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY", "groq_api_key")
+    )
+    gemini_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "gemini_api_key")
+    )
+    openrouter_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("OPENROUTER_API_KEY", "openrouter_api_key")
+    )
+    hf_token: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("HF_TOKEN", "hf_token")
+    )
+
+    def api_key_for(self, provider: str) -> str | None:
+        """The API key for ``provider``, or None when it needs none or none is set."""
+        field = self.llm.providers[provider].api_key_name
+        if field is None:
+            return None
+        secret = getattr(self, field, None)
+        return secret.get_secret_value() if secret else None
+
+
+def load_settings(
+    config_path: str | Path | None = None,
+    env_file: str | Path | None = ".env",
+    **overrides: object,
+) -> Settings:
+    """Build ``Settings`` from overrides, environment, ``.env`` and the YAML file.
+
+    A missing YAML file is not an error: the code defaults are complete on their own.
+    """
+    yaml_path = Path(config_path or os.environ.get("MEDRAG_CONFIG", DEFAULT_CONFIG_PATH))
+
+    class _Settings(Settings):
+        @classmethod
+        def settings_customise_sources(
+            cls,
+            settings_cls: type[BaseSettings],
+            init_settings: PydanticBaseSettingsSource,
+            env_settings: PydanticBaseSettingsSource,
+            dotenv_settings: PydanticBaseSettingsSource,
+            file_secret_settings: PydanticBaseSettingsSource,
+        ) -> tuple[PydanticBaseSettingsSource, ...]:
+            return (
+                init_settings,
+                env_settings,
+                dotenv_settings,
+                YamlConfigSettingsSource(settings_cls, yaml_file=yaml_path),
+            )
+
+    return _Settings(_env_file=env_file, **overrides)  # type: ignore[call-arg]
