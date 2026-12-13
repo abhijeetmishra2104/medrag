@@ -53,3 +53,24 @@ llm:
       requests_per_minute: 600
       timeout_s: 300
       keep_alive: 5m      # free the RAM 5 minutes after the last call (8 GB machine)
+
+ingest:
+  base_url: https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/
+  # Newest first: the first version of a PMID that we read is the one we keep.
+  files:
+    - pubmed26n1300.xml.gz
+    - pubmed26n1299.xml.gz
+    - pubmed26n1298.xml.gz
+    - pubmed26n1297.xml.gz
+    - pubmed26n1296.xml.gz
+    - pubmed26n1295.xml.gz
+    - pubmed26n1294.xml.gz
+    - pubmed26n1293.xml.gz
+    - pubmed26n1292.xml.gz
+    - pubmed26n1291.xml.gz
+  requests_per_minute: 30     # one request at a time, at most one every 2 seconds
+  min_words: 30               # shorter abstracts are placeholders ("Not Available.")
+  min_english_ratio: 0.05     # share of common English function words in the abstract
+  drop_truncated: true        # abstracts the publisher cut off with "[...]"
+  near_duplicate_threshold: 0.8
+  shard_rows: 50000           # documents per parquet file

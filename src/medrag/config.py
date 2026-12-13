@@ -126,6 +126,26 @@ class LLMSettings(BaseModel):
         return self
 
 
+def _default_ingest_files() -> list[str]:
+    # Ten consecutive 2026-baseline files, newest first. Records here are mostly done being processed by
+    # NLM (few "Publisher" records, MeSH present on about half), unlike the very newest files.
+    return [f"pubmed26n{n:04d}.xml.gz" for n in range(1300, 1290, -1)]
+
+
+class IngestSettings(BaseModel):
+    """Where PubMed comes from and how the corpus is cleaned. Changing a value rebuilds the corpus."""
+
+    base_url: str = "https://ftp.ncbi.nlm.nih.gov/pubmed/baseline/"
+    files: list[str] = Field(default_factory=_default_ingest_files)
+    """Read in this order. Put newer files first: the first version of a PMID that we see is kept."""
+    requests_per_minute: float = Field(default=30, gt=0)
+    min_words: int = Field(default=30, ge=0)
+    min_english_ratio: float = Field(default=0.05, ge=0, le=1)
+    drop_truncated: bool = True
+    near_duplicate_threshold: float = Field(default=0.8, gt=0, le=1)
+    shard_rows: int = Field(default=50_000, gt=0)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MEDRAG_",
@@ -139,6 +159,7 @@ class Settings(BaseSettings):
     log_json: bool = False
     data_dir: Path = Path("data")
     llm: LLMSettings = Field(default_factory=LLMSettings)
+    ingest: IngestSettings = Field(default_factory=IngestSettings)
 
     # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.
     groq_api_key: SecretStr | None = Field(

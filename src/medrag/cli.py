@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import resource
+import sys
 import time
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -10,6 +13,8 @@ import typer
 from medrag import __version__
 from medrag.config import load_settings
 from medrag.doctor import run_checks
+from medrag.ingest.build import build_corpus
+from medrag.ingest.download import DownloadError, PubMedDownloader
 from medrag.llm import LLMError, build_client
 from medrag.logs import configure_logging
 
@@ -92,6 +97,53 @@ def llm(
     cache_info = f"cache hits={stats.hits} misses={stats.misses}" if stats else "cache off"
     typer.secho(
         f"[{source}] {elapsed:.2f}s  {cache_info}  network_calls={client.total_network_calls}",
+        fg=typer.colors.BRIGHT_BLACK,
+        err=True,
+    )
+
+
+def _peak_memory_mb() -> float:
+    """Largest resident memory of this process so far (macOS reports bytes, Linux kilobytes)."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / 1e6 if sys.platform == "darwin" else peak / 1e3
+
+
+@app.command()
+def ingest(
+    limit: Annotated[
+        int | None, typer.Option(min=1, help="Stop after this many documents (default: all).")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Output folder (default: <data_dir>/corpus).")
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Rebuild even if the corpus is up to date.")] = False,
+) -> None:
+    """Download PubMed baseline files and build the cleaned, deduplicated parquet corpus."""
+    settings = load_settings()
+    out_dir = out or settings.data_dir / "corpus"
+    downloader = PubMedDownloader(
+        settings.ingest.base_url,
+        settings.data_dir / "pubmed" / "baseline",
+        requests_per_minute=settings.ingest.requests_per_minute,
+    )
+    try:
+        result = build_corpus(settings.ingest, out_dir, downloader, limit=limit, force=force)
+    except DownloadError as exc:
+        typer.secho(f"Download failed: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+
+    manifest = result.manifest
+    if result.up_to_date:
+        typer.echo(f"Corpus in {out_dir} is up to date ({manifest['documents']:,} documents).")
+    else:
+        typer.echo(f"Wrote {manifest['documents']:,} documents to {out_dir}")
+        counts = manifest["counts"]
+        assert isinstance(counts, dict)
+        width = max(len(k) for k in counts)
+        for key, value in counts.items():
+            typer.echo(f"  {key:<{width}}  {value:>9,}")
+    typer.secho(
+        f"[{result.seconds:.1f}s  peak memory {_peak_memory_mb():.0f} MB]",
         fg=typer.colors.BRIGHT_BLACK,
         err=True,
     )
