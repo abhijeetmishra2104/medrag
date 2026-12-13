@@ -66,6 +66,11 @@ class LLMClient:
         """Requests actually sent to the provider (cache hits do not count)."""
 
     @property
+    def total_network_calls(self) -> int:
+        """Network calls made by this client and its fallback together."""
+        return self.network_calls + (self.fallback.total_network_calls if self.fallback else 0)
+
+    @property
     def name(self) -> str:
         return f"{self.provider.name}/{self.provider.model}"
 

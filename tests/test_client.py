@@ -91,6 +91,7 @@ def test_outage_falls_back_to_second_provider(tmp_path: Path) -> None:
     assert response.text == "from backup"
     assert response.provider == "backup"
     assert len(main.calls) == 3
+    assert client.total_network_calls == 4
 
 
 def test_stream_yields_pieces_and_then_caches(tmp_path: Path) -> None:

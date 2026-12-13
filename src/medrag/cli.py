@@ -91,7 +91,7 @@ def llm(
     stats = client.cache.stats if client.cache else None
     cache_info = f"cache hits={stats.hits} misses={stats.misses}" if stats else "cache off"
     typer.secho(
-        f"[{source}] {elapsed:.2f}s  {cache_info}  network_calls={client.network_calls}",
+        f"[{source}] {elapsed:.2f}s  {cache_info}  network_calls={client.total_network_calls}",
         fg=typer.colors.BRIGHT_BLACK,
         err=True,
     )
