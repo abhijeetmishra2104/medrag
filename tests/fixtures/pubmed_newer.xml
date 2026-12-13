@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE PubmedArticleSet SYSTEM "http://dtd.nlm.nih.gov/ncbi/pubmed/out/pubmed_250101.dtd">
+<!-- Synthetic test records in the format of a PubMed daily update file: a revised citation, a new one,
+     and a deletion. Read before pubmed_older.xml, as the corpus builder reads newest files first. -->
+<PubmedArticleSet>
+  <!-- 9000013, revised: NLM finished indexing it, so it now has MeSH terms and a new title. Kept. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000013</PMID>
+      <DateRevised><Year>2025</Year><Month>09</Month><Day>30</Day></DateRevised>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>Vitamin D in children: winter and summer levels.</ArticleTitle>
+        <Abstract><AbstractText>Vitamin D levels were measured in 500 children in winter and in summer, and levels in winter were lower in children who spent less than one hour a day outside during the week.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+      <MeshHeadingList>
+        <MeshHeading><DescriptorName UI="D014807" MajorTopicYN="Y">Vitamin D</DescriptorName></MeshHeading>
+      </MeshHeadingList>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000014: a new citation. Kept. -->
+  <PubmedArticle>
+    <MedlineCitation Status="Publisher" Owner="NLM">
+      <PMID Version="2">9000014</PMID>
+      <Article PubModel="Electronic">
+        <Journal><JournalIssue><PubDate><Year>2026</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>Reading glasses and falls in older adults.</ArticleTitle>
+        <Abstract><AbstractText>We followed 1,200 adults over 70 years of age for two years and found that those who wore reading glasses while walking had more falls than those who did not wear them outside the home.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <DeleteCitation>
+    <PMID Version="1">9000012</PMID>
+  </DeleteCitation>
+</PubmedArticleSet>

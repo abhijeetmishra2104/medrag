@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE PubmedArticleSet SYSTEM "http://dtd.nlm.nih.gov/ncbi/pubmed/out/pubmed_250101.dtd">
+<!-- Synthetic test records in PubMed's XML format. The PMIDs, journals and text are made up for tests. -->
+<PubmedArticleSet>
+  <!-- 9000001: a normal structured abstract with full metadata. Kept. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000001</PMID>
+      <DateRevised><Year>2025</Year><Month>06</Month><Day>02</Day></DateRevised>
+      <Article PubModel="Print-Electronic">
+        <Journal>
+          <JournalIssue CitedMedium="Internet"><PubDate><Year>2025</Year><Month>May</Month></PubDate></JournalIssue>
+          <Title>Journal of Test Medicine</Title>
+          <ISOAbbreviation>J Test Med</ISOAbbreviation>
+        </Journal>
+        <ArticleTitle>Effect of daily walking on blood pressure in older adults: a randomized trial.</ArticleTitle>
+        <ELocationID EIdType="doi" ValidYN="Y">10.1000/elocation.1</ELocationID>
+        <Abstract>
+          <AbstractText Label="BACKGROUND" NlmCategory="BACKGROUND">High blood pressure is common in older adults and walking is a cheap way to be active.</AbstractText>
+          <AbstractText Label="METHODS" NlmCategory="METHODS">We randomly assigned 200 adults aged 65 years or more to a daily walking program or to usual care for twelve weeks.</AbstractText>
+          <AbstractText Label="RESULTS" NlmCategory="RESULTS">Systolic blood pressure fell by 6 mmHg in the walking group and by 1 mmHg in the usual care group.</AbstractText>
+          <AbstractText Label="CONCLUSIONS" NlmCategory="CONCLUSIONS">A simple walking program lowered blood pressure in older adults.</AbstractText>
+        </Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList>
+          <PublicationType UI="D016428">Journal Article</PublicationType>
+          <PublicationType UI="D016449">Randomized Controlled Trial</PublicationType>
+        </PublicationTypeList>
+      </Article>
+      <MeshHeadingList>
+        <MeshHeading><DescriptorName UI="D006973" MajorTopicYN="Y">Hypertension</DescriptorName></MeshHeading>
+        <MeshHeading><DescriptorName UI="D014856" MajorTopicYN="N">Walking</DescriptorName><QualifierName UI="Q000502" MajorTopicYN="Y">physiology</QualifierName></MeshHeading>
+        <MeshHeading><DescriptorName UI="D006801" MajorTopicYN="N">Humans</DescriptorName></MeshHeading>
+      </MeshHeadingList>
+      <KeywordList Owner="NOTNLM"><Keyword MajorTopicYN="N">exercise</Keyword><Keyword MajorTopicYN="N"> aged </Keyword></KeywordList>
+      <CommentsCorrectionsList>
+        <CommentsCorrections RefType="ErratumIn"><RefSource>J Test Med. 2025;1:2.</RefSource><PMID Version="1">9000099</PMID></CommentsCorrections>
+      </CommentsCorrectionsList>
+    </MedlineCitation>
+    <PubmedData>
+      <ArticleIdList>
+        <ArticleId IdType="pubmed">9000001</ArticleId>
+        <ArticleId IdType="doi">10.1000/test.1</ArticleId>
+        <ArticleId IdType="pmc">PMC100001</ArticleId>
+      </ArticleIdList>
+    </PubmedData>
+  </PubmedArticle>
+
+  <!-- 9000002: unstructured abstract with inline markup, escaped tags, odd spaces and a copyright line.
+       Article language is Chinese but the abstract is English. Kept. -->
+  <PubmedArticle>
+    <MedlineCitation Status="PubMed-not-MEDLINE" Owner="NLM">
+      <PMID Version="1">9000002</PMID>
+      <Article PubModel="Print">
+        <Journal>
+          <JournalIssue CitedMedium="Print"><PubDate><MedlineDate>2025 Jan-Feb</MedlineDate></PubDate></JournalIssue>
+          <Title>Chinese  Journal of Tests</Title>
+        </Journal>
+        <ArticleTitle>[Airborne microbes in hospital wards].</ArticleTitle>
+        <Abstract>
+          <AbstractText>We measured airborne bacteria in 12 wards at a dose of 0.7 mg/m<sup>3</sup> of <i>triethylene</i> glycol for 30 days.<b>IMPORTANCE</b>Clean air in wards may lower infection rates, and the method is cheap and safe for staff. &lt;sec&gt;&lt;title&gt;Note&lt;/title&gt;Counts were taken with a 5 µm filter at a 10 cm distance from the bed.&lt;/sec&gt; © 2025 Test Society of Chemistry.</AbstractText>
+        </Abstract>
+        <Language>chi</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+      <OtherAbstract Type="Publisher" Language="chi"><AbstractText>测试摘要。</AbstractText></OtherAbstract>
+    </MedlineCitation>
+    <PubmedData><ArticleIdList><ArticleId IdType="pubmed">9000002</ArticleId></ArticleIdList></PubmedData>
+  </PubmedArticle>
+
+  <!-- 9000003: no abstract. Dropped: no_abstract. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000003</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>A letter without an abstract.</ArticleTitle>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016422">Letter</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000004: an erratum notice. Dropped: notice. -->
+  <PubmedArticle>
+    <MedlineCitation Status="PubMed-not-MEDLINE" Owner="NLM">
+      <PMID Version="1">9000004</PMID>
+      <Article PubModel="Electronic">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>Erratum: Effect of daily walking on blood pressure.</ArticleTitle>
+        <Abstract><AbstractText>[This corrects the article DOI: 10.1000/test.1.].</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016425">Published Erratum</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000005: a retracted paper. Dropped: retracted_or_replaced. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000005</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>A study that was later retracted.</ArticleTitle>
+        <Abstract><AbstractText>We report that a new compound cured every patient in the trial, and that the effect was seen in all of the groups that we studied over the two years of the work.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList>
+          <PublicationType UI="D016428">Journal Article</PublicationType>
+          <PublicationType UI="D016441">Retracted Publication</PublicationType>
+        </PublicationTypeList>
+      </Article>
+      <CommentsCorrectionsList>
+        <CommentsCorrections RefType="RetractionIn"><RefSource>J Test Med. 2025.</RefSource><PMID Version="1">9000098</PMID></CommentsCorrections>
+      </CommentsCorrectionsList>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000006: placeholder abstract. Dropped: too_short. -->
+  <PubmedArticle>
+    <MedlineCitation Status="Publisher" Owner="NLM">
+      <PMID Version="1">9000006</PMID>
+      <Article PubModel="Electronic">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>A paper with a placeholder abstract.</ArticleTitle>
+        <Abstract><AbstractText>Not Available.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000007: tagged English but the abstract is French. Dropped: not_english. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000007</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>Revue de Test</Title></Journal>
+        <ArticleTitle>Un programme de marche pour les personnes agees.</ArticleTitle>
+        <Abstract><AbstractText>Ensemble pour la marche est un programme ayant pour objectif d'amener les personnes vivant avec une maladie chronique et leur proche aidant a marcher chaque jour. Nous avons suivi quarante personnes pendant six mois dans trois villes du pays, et la pression arterielle a baisse chez la plupart des participants.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000008: editorial cut off by the publisher. Dropped: truncated. -->
+  <PubmedArticle>
+    <MedlineCitation Status="PubMed-not-MEDLINE" Owner="NLM">
+      <PMID Version="1">9000008</PMID>
+      <Article PubModel="Electronic">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>Editorial for the special issue.</ArticleTitle>
+        <Abstract><AbstractText>Since the 1990s, the global burden of cerebrovascular disease has increased, and this special issue collects new work on prevention, treatment and recovery from many countries [...].</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016421">Editorial</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000009: the same abstract as 9000001 published again in another journal, with one word changed.
+       Dropped: near_duplicate (9000001 comes first and is kept). -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000009</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>Other Journal of Tests</Title></Journal>
+        <ArticleTitle>Effect of daily walking on blood pressure in older adults: a randomized trial.</ArticleTitle>
+        <Abstract>
+          <AbstractText Label="BACKGROUND" NlmCategory="BACKGROUND">High blood pressure is common in older adults and walking is a cheap way to be active.</AbstractText>
+          <AbstractText Label="METHODS" NlmCategory="METHODS">We randomly assigned 200 adults aged 65 years or more to a daily walking program or to usual care for twelve weeks.</AbstractText>
+          <AbstractText Label="RESULTS" NlmCategory="RESULTS">Systolic blood pressure fell by 6 mmHg in the walking group and by 1 mmHg in the usual care group.</AbstractText>
+          <AbstractText Label="CONCLUSIONS" NlmCategory="CONCLUSIONS">A simple walking program lowered blood pressure in older people.</AbstractText>
+        </Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- A book chapter: skipped by the parser, never counted. -->
+  <PubmedBookArticle>
+    <BookDocument><PMID Version="1">9000050</PMID><ArticleTitle>A book chapter.</ArticleTitle></BookDocument>
+  </PubmedBookArticle>
+
+  <!-- 9000010: a preprint whose journal version (9000011) is also here. Dropped: superseded_by_update. -->
+  <PubmedArticle>
+    <MedlineCitation Status="PubMed-not-MEDLINE" Owner="NLM">
+      <PMID Version="1">9000010</PMID>
+      <Article PubModel="Electronic">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>Test Preprint Server</Title></Journal>
+        <ArticleTitle>Gut bacteria and sleep quality in shift workers (preprint).</ArticleTitle>
+        <Abstract><AbstractText>Shift work disturbs sleep. We sequenced stool samples from 80 nurses who worked night shifts and found that two groups of gut bacteria were linked with poor sleep scores over three months of follow up.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D000076942">Preprint</PublicationType></PublicationTypeList>
+      </Article>
+      <CommentsCorrectionsList>
+        <CommentsCorrections RefType="UpdateIn"><RefSource>J Test Med. 2025.</RefSource><PMID Version="1">9000011</PMID></CommentsCorrections>
+      </CommentsCorrectionsList>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000011: the journal version of 9000010, rewritten during peer review. Kept. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000011</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>Gut microbiota and sleep in night-shift nurses.</ArticleTitle>
+        <Abstract><AbstractText>Night shifts harm sleep, but the role of the gut microbiota is unclear. In a cohort of 80 nurses we linked two bacterial families with worse sleep quality, and the link remained after adjustment for diet, age and body mass index.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000012: deleted by the newer file. Dropped: deleted. -->
+  <PubmedArticle>
+    <MedlineCitation Status="MEDLINE" Owner="NLM">
+      <PMID Version="1">9000012</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>A citation that NLM later deleted.</ArticleTitle>
+        <Abstract><AbstractText>This record was loaded twice by mistake, and the second copy was removed from the database by the library after a check of all of the records in the journal for that year.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+
+  <!-- 9000013: an old version; the newer file has a revised one. Dropped: older_version. -->
+  <PubmedArticle>
+    <MedlineCitation Status="In-Process" Owner="NLM">
+      <PMID Version="1">9000013</PMID>
+      <Article PubModel="Print">
+        <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue><Title>J Test Med</Title></Journal>
+        <ArticleTitle>Old title of a revised record.</ArticleTitle>
+        <Abstract><AbstractText>Vitamin D levels were measured in 500 children in winter and in summer, and levels in winter were lower in children who spent less than one hour a day outside during the week.</AbstractText></Abstract>
+        <Language>eng</Language>
+        <PublicationTypeList><PublicationType UI="D016428">Journal Article</PublicationType></PublicationTypeList>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+</PubmedArticleSet>
