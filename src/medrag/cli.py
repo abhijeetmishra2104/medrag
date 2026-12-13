@@ -184,5 +184,34 @@ def chunk(
     )
 
 
+@app.command()
+def embed(
+    limit: Annotated[
+        int | None, typer.Option(min=1, help="Embed only the first N chunks (a local sample).")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Output folder (default: <vectors_dir>/<model name>).")
+    ] = None,
+    device: Annotated[str | None, typer.Option(help="cpu, mps or cuda.")] = None,
+) -> None:
+    """Embed the chunks into vector shards. Resumable; the full corpus belongs on a GPU (Kaggle)."""
+    from medrag.index.embed import Embedder, embed_chunks, model_slug
+
+    s = load_settings().index
+    out_dir = out or s.vectors_dir / model_slug(s.embed_model)
+    embedder = Embedder(s.embed_model, device or s.device, s.query_prefix, s.max_tokens)
+    result = embed_chunks(s.chunks_dir, out_dir, embedder, s.embed_batch_size, limit)
+    m = result.manifest
+    typer.echo(
+        f"{m['vectors']:,} of {m['chunks_total']:,} chunks have vectors in {out_dir} "
+        f"(embedded now: {result.embedded:,} on {embedder.device})"
+    )
+    typer.secho(
+        f"[{result.seconds:.1f}s  peak memory {_peak_memory_mb():.0f} MB]",
+        fg=typer.colors.BRIGHT_BLACK,
+        err=True,
+    )
+
+
 if __name__ == "__main__":  # pragma: no cover
     app()

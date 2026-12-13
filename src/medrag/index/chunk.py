@@ -27,7 +27,6 @@ from typing import Protocol
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from medrag.ingest.build import read_corpus
 from medrag.logs import get_logger
 
 log = get_logger(__name__)
@@ -314,6 +313,8 @@ def build_chunks(
         if all((out_dir / o["path"]).exists() for o in outputs):
             log.info("chunk.up_to_date", extra={"fields": {"out": str(out_dir)}})
             return ChunkResult(out_dir, True, existing, time.perf_counter() - start)
+
+    from medrag.ingest.build import read_corpus  # here, so `embed` can import this module on Kaggle
 
     count = count or hf_token_counter(tokenizer)
     work = out_dir.with_name(out_dir.name + ".tmp")
