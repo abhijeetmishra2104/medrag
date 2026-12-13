@@ -21,3 +21,17 @@ new rows. Each row names the commit and the command that produced it.
 ## Ablation summary
 
 What each component added over the baseline.
+
+## Local language model speed (Apple M3, 8 GB RAM)
+
+One retrieval-style prompt (two abstracts and a question, about 260 prompt tokens), temperature 0, three
+runs per model, each model loaded alone. "Warm" is the median of runs 2 and 3; "cold" is run 1 and
+includes loading the model. Memory is the size Ollama reports for the loaded model. The machine was also
+running other apps, so expect some noise.
+
+| ID | Date | Model | Mode | Memory (GB) | Cold (s) | Warm (s) | Generation (tokens/s) | Tokens generated | Commit | Command |
+|----|------|-------|------|-------------|----------|----------|-----------------------|------------------|--------|---------|
+| L1 | 2026-12-13 | qwen3:4b-instruct | no thinking | 2.90 | 12.42 | 4.55 | 27.95 | 121 | dd9d1f0 | `uv run python scripts/bench_local_llm.py qwen3:4b-instruct qwen3:4b qwen3:4b+think llama3.2:3b` |
+| L2 | 2026-12-13 | qwen3:4b | `think: false` requested (ignored: it still reasoned) | 2.90 | 32.70 | 35.70 | 22.35 | 796 | dd9d1f0 | same |
+| L3 | 2026-12-13 | qwen3:4b | thinking on | 2.90 | 38.13 | 49.35 | 16.20 | 796 | dd9d1f0 | same |
+| L4 | 2026-12-13 | llama3.2:3b | no thinking | 2.34 | 27.67 | 9.71 | 17.10 | 157 | dd9d1f0 | same |
