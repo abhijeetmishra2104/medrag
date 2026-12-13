@@ -74,3 +74,11 @@ def test_committed_default_yaml_loads() -> None:
     s = load_settings(config_path=repo_cfg, env_file=None)
     assert set(s.llm.providers) >= {"groq", "ollama"}
     assert s.llm.providers["ollama"].keep_alive == "5m"
+
+
+@pytest.mark.parametrize("value", ["", "none", "null", "NULL"])
+def test_fallback_can_be_turned_off_from_env(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MEDRAG_LLM__FALLBACK", value)
+    assert load_settings(config_path=tmp_path / "none.yaml", env_file=None).llm.fallback is None
