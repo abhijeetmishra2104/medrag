@@ -163,7 +163,10 @@ class IndexSettings(BaseModel):
     """Added to queries only (never to passages), as the model card asks."""
     embed_batch_size: int = Field(default=32, gt=0)
     device: str | None = None
-    """cpu, mps or cuda. None picks the best one available."""
+    """Device for bulk embedding: cpu, mps or cuda. None picks the best one available."""
+    query_device: str = "cpu"
+    """Device for embedding one search query. On the M3 the CPU was as fast as MPS (p50 19.4 vs 20.9 ms)
+    and has no warm-up."""
     qdrant_url: str = "http://localhost:6333"
     collection: str = "medrag_chunks"
     hnsw_m: int = Field(default=16, gt=1)

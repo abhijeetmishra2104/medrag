@@ -152,6 +152,6 @@ def build_dense_retriever(settings: Settings, device: str | None = None) -> Dens
     from medrag.index.store import connect
 
     s = settings.index
-    encoder = Embedder(s.embed_model, device or s.device, s.query_prefix, s.max_tokens)
+    encoder = Embedder(s.embed_model, device or s.query_device, s.query_prefix, s.max_tokens)
     params = SearchParams(ef=s.search_ef, rescore=s.rescore, oversampling=s.oversampling)
     return DenseRetriever(connect(s.qdrant_url), s.collection, encoder, params)

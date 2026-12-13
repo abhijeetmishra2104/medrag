@@ -84,12 +84,13 @@ index:
   embed_model: BAAI/bge-base-en-v1.5
   query_prefix: "Represent this sentence for searching relevant passages: "
   embed_batch_size: 32
-  device: null                # cpu | mps | cuda; null = best available
+  device: null                # bulk embedding: cpu | mps | cuda; null = best available
+  query_device: cpu           # one query at a time: the M3 CPU was as fast as MPS, with no warm-up
   qdrant_url: http://localhost:6333
   collection: medrag_chunks
   hnsw_m: 16
   hnsw_ef_construct: 100
-  search_ef: 128
+  search_ef: 128              # recall@10 0.994 vs exact on 500 queries, p50 1.8 ms (int8 + rescore)
   quantization: scalar        # none | scalar | binary
   oversampling: 2.0
   rescore: true
