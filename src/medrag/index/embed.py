@@ -68,7 +68,9 @@ class Embedder:
         max_length: int = 512,
     ) -> None:
         from sentence_transformers import SentenceTransformer
+        from transformers.utils import logging as hf_logging
 
+        hf_logging.disable_progress_bar()  # no "Loading weights" bar in CLI output
         self.model_name = model_name
         self.device = pick_device(device)
         self.query_prefix = query_prefix

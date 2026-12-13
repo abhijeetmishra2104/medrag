@@ -1,0 +1,17 @@
+# Local services. Start with `make qdrant-up`; data lives in a Docker volume, not in the repo.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    container_name: medrag-qdrant
+    ports:
+      - "6333:6333"   # HTTP
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    mem_limit: 3g      # the index must fit well inside an 8 GB laptop
+    restart: unless-stopped
+
+volumes:
+  qdrant_storage:

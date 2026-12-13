@@ -213,5 +213,85 @@ def embed(
     )
 
 
+@app.command()
+def index(
+    vectors: Annotated[
+        Path | None, typer.Option(help="Vector folder (default: <vectors_dir>/<model name>).")
+    ] = None,
+    recreate: Annotated[
+        bool, typer.Option(help="Drop and rebuild an existing collection.")
+    ] = False,
+) -> None:
+    """Load chunks and their vectors into the Qdrant collection and build the HNSW graph."""
+    from medrag.index.embed import model_slug
+    from medrag.index.store import IndexConfig, connect, describe, load
+
+    s = load_settings().index
+    vec_dir = vectors or s.vectors_dir / model_slug(s.embed_model)
+    client = connect(s.qdrant_url)
+    cfg = IndexConfig(
+        s.collection,
+        hnsw_m=s.hnsw_m,
+        hnsw_ef_construct=s.hnsw_ef_construct,
+        quantization=s.quantization,
+    )
+    try:
+        result = load(client, cfg, s.chunks_dir, vec_dir, recreate=recreate)
+    except (FileExistsError, FileNotFoundError, ValueError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        f"Indexed {result.points:,} chunks into {s.collection!r}: upload {result.upload_seconds:.1f}s, "
+        f"graph {result.index_seconds:.1f}s"
+    )
+    typer.echo("  " + "  ".join(f"{k}={v}" for k, v in describe(client, s.collection).items()))
+
+
+@app.command()
+def search(
+    query: Annotated[str, typer.Argument(help="A research question or keywords.")],
+    k: Annotated[int, typer.Option("--k", min=1, max=100, help="How many chunks to return.")] = 10,
+    year_min: Annotated[int | None, typer.Option(help="Only papers from this year on.")] = None,
+    year_max: Annotated[int | None, typer.Option(help="Only papers up to this year.")] = None,
+    pub_type: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--type", help='Publication type, e.g. "Randomized Controlled Trial". Repeatable.'
+        ),
+    ] = None,
+    device: Annotated[
+        str | None, typer.Option(help="Query encoder device: cpu, mps or cuda.")
+    ] = None,
+) -> None:
+    """Dense search: show the chunks closest in meaning to the query. Research papers, not medical advice."""
+    from medrag.index.retriever import SearchFilter, build_dense_retriever
+
+    settings = load_settings()
+    retriever = build_dense_retriever(settings, device)
+    flt = SearchFilter(year_min, year_max, tuple(pub_type or ()))
+    start = time.perf_counter()
+    hits = retriever.search(query, k, flt)
+    elapsed = time.perf_counter() - start
+    for rank, h in enumerate(hits, 1):
+        m = h.metadata
+        types = ", ".join(t for t in m.get("publication_types", []) if t != "Journal Article")  # type: ignore[union-attr]
+        typer.secho(
+            f"{rank:>2}. {h.score:.3f}  PMID {h.pmid}  ({m.get('year')}, {m.get('journal')})",
+            bold=True,
+        )
+        typer.echo(f"    {h.title}")
+        if types:
+            typer.echo(f"    [{types}]")
+        snippet = h.text[:220].replace("\n", " ")
+        typer.echo(f"    {snippet}{'...' if len(h.text) > 220 else ''}")
+    if not hits:
+        typer.echo("No results.")
+    typer.secho(
+        f"[{len(hits)} results in {elapsed * 1000:.0f} ms, query encoding included]",
+        fg=typer.colors.BRIGHT_BLACK,
+        err=True,
+    )
+
+
 if __name__ == "__main__":  # pragma: no cover
     app()

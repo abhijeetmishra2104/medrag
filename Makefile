@@ -1,4 +1,4 @@
-.PHONY: install test lint fmt doctor
+.PHONY: install test lint fmt doctor qdrant-up qdrant-down
 
 install:  ## create .venv with Python 3.12 and install the package plus dev tools
 	uv sync
@@ -16,3 +16,9 @@ fmt:
 
 doctor:
 	uv run medrag doctor
+
+qdrant-up:  ## start the local Qdrant vector store (Docker)
+	docker compose up -d qdrant
+
+qdrant-down:
+	docker compose stop qdrant
