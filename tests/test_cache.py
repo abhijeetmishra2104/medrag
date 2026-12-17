@@ -32,10 +32,12 @@ def test_put_get_roundtrip_and_counters(tmp_path: Path) -> None:
     cache = LLMCache(tmp_path / "c.sqlite")
     key = cache_key("p", "m", MSGS, {})
     assert cache.get(key) is None
-    cache.put(key, {"messages": MSGS}, LLMResponse("hello", "p", "m", usage={"total_tokens": 3}))
+    reply = LLMResponse("hello", "p", "m", usage={"total_tokens": 3}, finish_reason="stop")
+    cache.put(key, {"messages": MSGS}, reply)
     hit = cache.get(key)
     assert hit is not None and hit.text == "hello" and hit.cached is True
     assert hit.usage == {"total_tokens": 3}
+    assert hit.finish_reason == "stop"
     assert (cache.stats.hits, cache.stats.misses) == (1, 1)
     assert cache.stats.hit_rate == 0.5
 

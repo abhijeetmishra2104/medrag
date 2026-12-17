@@ -91,6 +91,7 @@ class LLMCache:
             model=data["model"],
             usage=data.get("usage", {}),
             cached=True,
+            finish_reason=data.get("finish_reason"),
         )
 
     def put(self, key: str, request: dict[str, Any], response: LLMResponse) -> None:
@@ -99,6 +100,7 @@ class LLMCache:
             "provider": response.provider,
             "model": response.model,
             "usage": response.usage,
+            "finish_reason": response.finish_reason,
         }
         with self._lock:
             self._db.execute(

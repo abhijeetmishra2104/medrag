@@ -24,6 +24,8 @@ class LLMResponse:
     model: str
     usage: dict[str, int] = field(default_factory=dict)
     cached: bool = False
+    finish_reason: str | None = None
+    """Why the model stopped: "stop" (finished), "length" (hit ``max_tokens``), ... None if unknown."""
 
 
 class LLMError(Exception):

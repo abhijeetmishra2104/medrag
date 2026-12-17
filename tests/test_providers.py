@@ -51,6 +51,30 @@ def test_openai_generate_sends_standard_body_and_parses_reply() -> None:
     }
 
 
+def test_openai_generate_keeps_finish_reason_reasoning_tokens_and_response_format() -> None:
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "cut"}, "finish_reason": "length"}],
+                "usage": {
+                    "prompt_tokens": 3,
+                    "completion_tokens": 9,
+                    "completion_tokens_details": {"reasoning_tokens": 7},
+                },
+            },
+        )
+
+    p = openai_provider(handler)
+    r = p.generate(MSGS, {"response_format": {"type": "json_object"}})
+    assert r.finish_reason == "length"
+    assert r.usage == {"prompt_tokens": 3, "completion_tokens": 9, "reasoning_tokens": 7}
+    assert seen["body"]["response_format"] == {"type": "json_object"}
+
+
 @pytest.mark.parametrize(
     ("status", "error"),
     [(429, RetryableError), (503, RetryableError), (401, LLMError), (400, LLMError)],

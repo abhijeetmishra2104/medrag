@@ -23,7 +23,7 @@ from medrag.config import ProviderSettings
 from medrag.llm.base import LLMError, LLMResponse, Message, RetryableError, status_error
 
 # Standard parameters every provider understands, with each provider's own name for them.
-_OPENAI_PARAMS = {"temperature", "max_tokens", "top_p", "seed", "stop"}
+_OPENAI_PARAMS = {"temperature", "max_tokens", "top_p", "seed", "stop", "response_format"}
 _OLLAMA_OPTIONS = {
     "temperature": "temperature",
     "max_tokens": "num_predict",
@@ -41,6 +41,20 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
     except httpx.HTTPError:
         body = ""
     raise status_error(provider, response.status_code, body, response.headers.get("retry-after"))
+
+
+def _openai_usage(data: dict) -> dict[str, int]:
+    """Token counts from an OpenAI-style ``usage`` object, with reasoning tokens lifted to the top.
+
+    Reasoning models (gpt-oss) spend part of ``completion_tokens`` thinking before they answer; those
+    tokens count against ``max_tokens`` even though they are not in the reply.
+    """
+    raw = data.get("usage") or {}
+    usage = {k: v for k, v in raw.items() if isinstance(v, int)}
+    details = raw.get("completion_tokens_details") or {}
+    if isinstance(details.get("reasoning_tokens"), int):
+        usage["reasoning_tokens"] = details["reasoning_tokens"]
+    return usage
 
 
 def _network_error(provider: str, exc: httpx.HTTPError) -> RetryableError:
@@ -87,11 +101,17 @@ class OpenAICompatibleProvider:
         _raise_for_status(self.name, response)
         data = response.json()
         try:
-            text = data["choices"][0]["message"]["content"] or ""
+            choice = data["choices"][0]
+            text = choice["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"{self.name}: unexpected response shape: {str(data)[:300]}") from exc
-        usage = {k: v for k, v in (data.get("usage") or {}).items() if isinstance(v, int)}
-        return LLMResponse(text=text, provider=self.name, model=self.model, usage=usage)
+        return LLMResponse(
+            text=text,
+            provider=self.name,
+            model=self.model,
+            usage=_openai_usage(data),
+            finish_reason=choice.get("finish_reason"),
+        )
 
     def stream(self, messages: list[Message], params: dict[str, Any]) -> Iterator[str]:
         try:
@@ -171,7 +191,11 @@ class OllamaProvider:
         data = response.json()
         text = (data.get("message") or {}).get("content", "")
         return LLMResponse(
-            text=text, provider=self.name, model=self.model, usage=self._keep_stats(data)
+            text=text,
+            provider=self.name,
+            model=self.model,
+            usage=self._keep_stats(data),
+            finish_reason=data.get("done_reason"),
         )
 
     def stream(self, messages: list[Message], params: dict[str, Any]) -> Iterator[str]:
