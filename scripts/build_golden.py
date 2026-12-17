@@ -168,7 +168,10 @@ def main() -> int:
 
 
 def _note(item: GoldenItem, text: str) -> None:
-    item.review.note = f"{item.review.note}; {text}" if item.review.note else text
+    # Re-runs repeat the checks: drop an older automatic note of the same kind instead of stacking them.
+    kind = text.split(" the judge")[0]
+    kept = [n for n in item.review.note.split("; ") if n and not n.startswith(kind)]
+    item.review.note = "; ".join([*kept, text])
 
 
 if __name__ == "__main__":
