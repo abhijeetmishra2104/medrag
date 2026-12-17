@@ -56,7 +56,13 @@ def summarise(rows: list[tuple[str, RAGResult]]) -> dict[str, object]:
     fresh = [r for r in called if not r.cached]
     answered = [r for _, r in rows if r.status == "answered"]
     cited_positions = Counter(c.number for r in answered for c in r.citations)
-    gen = [r.timings_ms["generate"] for r in fresh if "generate" in r.timings_ms]
+    # Time in the model call, without the wait for our own tokens-per-minute limiter.
+    gen = [
+        r.timings_ms["generate"] - r.timings_ms.get("rate_limit_wait", 0.0)
+        for r in fresh
+        if "generate" in r.timings_ms
+    ]
+    waits = [r.timings_ms.get("rate_limit_wait", 0.0) for r in fresh]
     total = [r.timings_ms["total"] for r in fresh]
     usage = [r.usage for r in called if r.usage]
     return {
@@ -95,9 +101,10 @@ def summarise(rows: list[tuple[str, RAGResult]]) -> dict[str, object]:
         if usage
         else None,
         "fresh_calls": len(fresh),
-        "generate_ms_p50": round(pct(gen, 0.5)) if gen else None,
-        "generate_ms_p95": round(pct(gen, 0.95)) if gen else None,
+        "model_ms_p50": round(pct(gen, 0.5)) if gen else None,
+        "model_ms_p95": round(pct(gen, 0.95)) if gen else None,
         "total_ms_p50": round(pct(total, 0.5)) if total else None,
+        "rate_limit_wait_ms_mean": round(statistics.mean(waits)) if waits else None,
     }
 
 
@@ -111,6 +118,7 @@ def main() -> None:
     ap.add_argument("--retrieve-k", type=int, default=None)
     ap.add_argument("--order", choices=["score", "edges"], default=None)
     ap.add_argument("--max-tokens", type=int, default=None)
+    ap.add_argument("--min-score", default=None, help="Retrieval score floor; 'none' turns it off.")
     ap.add_argument("--no-cache", action="store_true")
     ap.add_argument("--label", default="default")
     ap.add_argument("--out-dir", type=Path, default=Path("artifacts/ask_batch"))
@@ -127,6 +135,9 @@ def main() -> None:
         "max_tokens": args.max_tokens,
     }
     cfg = replace(cfg, **{k: v for k, v in overrides.items() if v is not None})
+    if args.min_score is not None:
+        floor = None if args.min_score.lower() == "none" else float(args.min_score)
+        cfg = replace(cfg, min_score=floor)
     pipeline = RAGPipeline(
         build_dense_retriever(settings),
         build_client(settings, args.provider, with_fallback=False),
