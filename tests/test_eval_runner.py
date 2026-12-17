@@ -187,3 +187,21 @@ def test_baseline_config_file_loads() -> None:
     cfg = EvalConfig.load(str(Path(__file__).parents[1] / "configs/eval/baseline_dense.yaml"))
     assert cfg.name == "baseline_dense" and cfg.split == "test" and cfg.judge_provider == "nvidia"
     assert settings_for(cfg).llm.fallback is None
+
+
+def test_compare_pairs_runs_by_question() -> None:
+    def rec(qid: str, recall: float) -> dict:
+        return {
+            "id": qid,
+            "qtype": "single_fact",
+            "expected": "answer",
+            "generation": "skipped",
+            "retrieval": {"recall@10": recall},
+        }
+
+    a = [rec(f"q{i}", 0.0) for i in range(30)]
+    b = [rec(f"q{i}", 1.0) for i in range(30)] + [rec("extra", 0.0)]
+    out = report.compare(a, b)
+    assert out["recall@10"]["n"] == 30 and out["recall@10"]["diff"] == 1.0
+    assert out["recall@10"]["p"] < 0.001 and out["recall@10"]["wins"] == 30
+    assert "ndcg@10" not in out  # no values in either run

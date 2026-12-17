@@ -463,3 +463,29 @@ def agreement(
             ],
         )
         typer.echo(f"recorded as {row} in docs/RESULTS.md")
+
+
+@app.command()
+def compare(
+    run_a: Annotated[Path, typer.Argument(help="Baseline run folder.")],
+    run_b: Annotated[Path, typer.Argument(help="Changed run folder.")],
+) -> None:
+    """Is B really better than A? Paired bootstrap interval and permutation p-value per metric."""
+    from medrag.eval import report
+
+    def load(p: Path) -> list[dict]:
+        return [json.loads(x) for x in (p / "results.jsonl").read_text().splitlines()]
+
+    result = report.compare(load(run_a), load(run_b))
+    typer.echo(f"B = {run_b.name}  minus  A = {run_a.name}  (same questions only)\n")
+    typer.echo(
+        f"{'metric':16s} {'n':>4s} {'A':>7s} {'B':>7s} {'B-A':>7s}  {'95% interval':>18s} "
+        f"{'p':>7s}  wins/losses/ties"
+    )
+    for key, r in result.items():
+        star = " *" if r["p"] < 0.05 else ""
+        typer.echo(
+            f"{key:16s} {r['n']:4d} {r['a']:7.3f} {r['b']:7.3f} {r['diff']:+7.3f}  "
+            f"[{r['low']:+.3f}, {r['high']:+.3f}] {r['p']:7.4f}  {r['wins']}/{r['losses']}/{r['ties']}{star}"
+        )
+    typer.echo("\n* p < 0.05 (paired permutation test, 10,000 sign flips)")

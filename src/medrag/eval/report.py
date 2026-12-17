@@ -273,3 +273,44 @@ def results_cells(summary: dict[str, Any], meta: dict[str, Any], command: str) -
         meta["commit"],
         command,
     ]
+
+
+COMPARE_KEYS = (
+    "recall@10",
+    "recall@20",
+    "ndcg@10",
+    "mrr@10",
+    "context_recall",
+    "faithfulness",
+    "citation_recall",
+    "correctness",
+    "abstain_right",
+)
+
+
+def compare(a: Sequence[Record], b: Sequence[Record], keys: Sequence[str] = COMPARE_KEYS) -> dict:
+    """Paired comparison of two runs on the questions both contain: B minus A for each metric."""
+    from medrag.eval.stats import paired_bootstrap
+
+    b_by_id = {r["id"]: r for r in b}
+    shared = [r for r in a if r["id"] in b_by_id]
+    va = metric_values(shared)
+    vb = metric_values([b_by_id[r["id"]] for r in shared])
+    out = {}
+    for key in keys:
+        c = paired_bootstrap(va[key], vb[key])
+        if c.n == 0:
+            continue
+        out[key] = {
+            "n": c.n,
+            "a": c.mean_a,
+            "b": c.mean_b,
+            "diff": c.diff.mean,
+            "low": c.diff.low,
+            "high": c.diff.high,
+            "p": c.p_value,
+            "wins": c.wins,
+            "losses": c.losses,
+            "ties": c.ties,
+        }
+    return out
