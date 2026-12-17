@@ -67,12 +67,22 @@ def test_answer_without_citations_fails_but_abstention_does_not() -> None:
         ("PERSONAL_ADVICE", "personal_advice", ""),
         ("Partly [1]. INSUFFICIENT_EVIDENCE for the rest.", "insufficient_evidence", None),
         ("   ", "error", ""),
+        (
+            "Nausea was common\u30101\u3011\u30103\u2020L4-L9\u3011.",
+            "answered",
+            "Nausea was common[1][3].",
+        ),
     ],
 )
 def test_parse_text_reply(raw: str, status: str, answer: str | None) -> None:
     reply = parse_reply(raw, "text")
     assert reply.status == status
     assert reply.answer == (raw.strip() if answer is None else answer)
+
+
+def test_lenticular_citations_are_normalised_in_json_too() -> None:
+    reply = parse_reply('{"status": "answered", "answer": "Yes\u30102\u3011."}', "json")
+    assert reply.answer == "Yes[2]."
 
 
 def test_parse_json_reply() -> None:

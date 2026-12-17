@@ -22,8 +22,15 @@ PERSONAL_MARKER = "PERSONAL_ADVICE"
 # [3]  [1, 3]  [1;3]  [1-3], also with an en or em dash   (not "[a]" or "[...]")
 _DASHES = "\u2013\u2014-"  # en dash, em dash, hyphen (last, so it is not read as a range)
 _BRACKET = re.compile(rf"\[\s*(\d+(?:\s*[,;{_DASHES}]\s*\d+)*)\s*\]")
+# gpt-oss models were trained to cite web results as 【1】 or 【1†L5-L9】; read those as [1].
+_LENTICULAR = re.compile(r"\u3010\s*(\d+)(?:\u2020[^\u3011]*)?\s*\u3011")
 _PMID = re.compile(r"\bPMID:?\s*(\d{5,9})\b", re.IGNORECASE)
 _MAX_RANGE = 20  # "[1-500]" is not a real citation; treat the ends as two numbers
+
+
+def normalise_citations(text: str) -> str:
+    """Rewrite other citation styles the models use into ``[n]``: ``【1】【2】`` -> ``[1][2]``."""
+    return _LENTICULAR.sub(r"[\1]", text)
 
 
 def citation_numbers(text: str) -> list[int]:
@@ -108,7 +115,7 @@ class ParsedReply:
 
 
 def _from_text(raw: str) -> ParsedReply:
-    text = raw.strip()
+    text = normalise_citations(raw).strip()
     head = text.lstrip("*_` ").upper()
     if head.startswith(PERSONAL_MARKER):
         return ParsedReply("personal_advice", "")
@@ -131,7 +138,7 @@ def _from_json(raw: str) -> ParsedReply:
     try:
         data = json.loads(text)
         status = str(data["status"]).strip().lower()
-        answer = str(data.get("answer") or "").strip()
+        answer = normalise_citations(str(data.get("answer") or "")).strip()
     except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as exc:
         reply = _from_text(raw)
         reply.format_error = f"reply is not the requested JSON: {type(exc).__name__}"
