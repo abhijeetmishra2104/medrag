@@ -7,8 +7,8 @@ papers and a language model writes an answer that cites them.
 > treat or give personal medical advice. Talk to a qualified clinician about your own health.
 
 Work in progress. Today the repo holds the project scaffold (configuration, a command-line tool, a
-provider-agnostic language-model client with a disk cache) and the corpus pipeline. Retrieval and evaluation
-come next.
+provider-agnostic language-model client with a disk cache), the corpus pipeline, a dense vector index and a
+baseline answer pipeline with checked citations. Evaluation comes next.
 
 ## Setup
 
@@ -46,3 +46,20 @@ uv run python scripts/corpus_stats.py # statistics as Markdown tables
 
 Re-running with the same settings changes nothing. Sources, licence terms, filtering rules, counts and
 known biases are in [docs/DATA_CARD.md](docs/DATA_CARD.md). Source: U.S. National Library of Medicine, PubMed.
+
+## Search and answer
+
+Chunks of the corpus are embedded with `BAAI/bge-base-en-v1.5` and stored in Qdrant (Docker).
+
+```bash
+make qdrant-up                                     # start Qdrant
+uv run medrag search "metformin colorectal cancer" --k 5
+uv run medrag ask "Does metformin use lower the risk of colorectal cancer?"
+uv run medrag ask "..." --show-context --json      # every passage given to the model; the full trace record
+```
+
+`medrag ask` retrieves 20 chunks, merges chunks of the same paper, gives the model up to six numbered papers
+and asks it to cite them as `[n]`. Every citation is checked against the papers that were given. When the
+papers do not answer the question it says so instead of guessing, and personal medical questions ("should I
+stop my statin?") get a fixed reply that points to a health professional. Prompts are versioned files in
+`src/medrag/rag/prompts/`; each run is logged as one JSON line in `artifacts/traces/rag.jsonl`.
