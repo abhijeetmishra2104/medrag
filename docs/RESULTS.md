@@ -105,3 +105,34 @@ Float32 vectors are on disk in every row; quantised vectors are pinned in RAM.
 |----|------|----------------------|-----------------------|--------------------------------|---------|--------|---------|
 | Q1 | 2026-12-13 | M3 CPU (used) | 19.4 / 22.7 | 24.6 / 28.8 | 200 | 34fa7cf | `uv run python scripts/bench_index.py e2e --device cpu` |
 | Q2 | 2026-12-13 | M3 MPS | 20.9 / 31.5 | 27.8 / 38.8 | 200 | 34fa7cf | `uv run python scripts/bench_index.py e2e --device mps` |
+
+## Answer pipeline smoke runs (14 hand-written questions, not an evaluation)
+
+`scripts/smoke_questions.tsv`: 9 questions the corpus answers, 3 it does not (off-topic, invented disease,
+a topic the corpus lacks), 2 personal-advice questions. "Expected" counts questions that got the intended
+behaviour (answered / abstained / refused). "Fully cited" counts answers whose every citation matched a
+passage and that cited at least one. Model time excludes the wait for the local tokens-per-minute limiter.
+Counts were re-produced from the LLM cache at commit `0d2ec85` (0 new calls); model times and waits come
+from the first, uncached run of the same command at the commit shown in "Timed at". Retrieval score floor
+off (`--min-score none`), fallback off, temperature 0, `max_tokens` 1,024, 20 chunks retrieved.
+
+| ID | Date | Model (provider) | Prompt | Passages / budget | Expected | Fully cited | Cut off | Mean prompt / reply (reasoning) tokens | Model time p50 / p95 (ms) | Limiter wait mean (ms) | Timed at | Commit | Command |
+|----|------|------------------|--------|-------------------|----------|-------------|---------|----------------------------------------|---------------------------|------------------------|----------|--------|---------|
+| A1 | 2026-12-17 | gpt-oss-120b (Groq) | answer_v1 | 6 / 2,500 | 13/14 | 9/9 | 0 | 2,512 / 172 (46) | not split from wait | not recorded | 9f2e8df | 0d2ec85 | `uv run python scripts/ask_batch.py scripts/smoke_questions.tsv --min-score none --label groq-v1-p6` |
+| A2 | 2026-12-17 | gpt-oss-120b (Groq) | answer_v1 | 10 / 5,000 | 13/14 | 9/9 | 0 | 4,352 / 200 (46) | 1,445 / 2,204 | 38,397 | 642fcc5 | 0d2ec85 | same + `--passages 10 --context-tokens 5000 --label groq-v1-p10` |
+| A3 | 2026-12-17 | gpt-oss-120b (Groq) | answer_json_v1 | 6 / 2,500 | 14/14 | 9/9 | 0 | 2,578 / 149 (41) | 1,171 / 4,916 | 22,340 | 642fcc5 | 0d2ec85 | same + `--prompt answer_json_v1 --label groq-json-p6` |
+| A4 | 2026-12-17 | gpt-oss-20b (Groq) | answer_v1 | 6 / 2,500 | 12/14 | 8/8 | 0 | 2,512 / 160 (35) | 1,090 / 1,379 | 22,936 | ba7b657 | 0d2ec85 | `MEDRAG_LLM__PROVIDERS__GROQ__MODEL=openai/gpt-oss-20b` + same + `--label groq20b-answer_v1` |
+| A5 | 2026-12-17 | gpt-oss-20b (Groq) | answer_json_v1 | 6 / 2,500 | 12/14 | 8/8 | 0 | 2,578 / 170 (40) | 919 / 1,205 | 23,247 | ba7b657 | 0d2ec85 | as A4 + `--prompt answer_json_v1 --label groq20b-answer_json_v1` |
+| A6 | 2026-12-17 | gemini-3.5-flash-lite (Google) | answer_v1 | 6 / 2,500 | 13/14 | 8/8 | 0 | 2,555 / 105 (0) | 1,366 / 2,016 | 3,935 | 642fcc5 | 0d2ec85 | same + `--provider gemini --label gemini35-v1-p6` |
+| A7 | 2026-12-17 | nemotron-3-ultra (NVIDIA), thinking on | answer_v1 | 6 / 2,500 | 13/14 | 7/8 (1 error: empty reply) | 4 | 2,558 / 674 (580) | 18,704 / 34,444 | 0 | ba7b657 | ba7b657 | same + `--provider nvidia --label nvidia-v1-p6` (before the thinking-off config) |
+| A8 | 2026-12-17 | nemotron-3-ultra (NVIDIA), thinking off | answer_v1 | 6 / 2,500 | 14/14 | 9/9 | 0 | 2,558 / 172 (0) | 5,037 / 9,305 | 57 | 0d2ec85 | 0d2ec85 | same + `--provider nvidia --label nvidia-nothink-v1-p6` |
+
+Which passage positions the model cited (A1, 6 passages): 1 ×8, 2 ×6, 3 ×6, 4 ×4, 5 ×3. With 10 passages
+(A2): 1 ×8, 2 ×8, 3 ×5, 4 ×5, 5 ×4, 6 ×1, 7 ×3, 8 ×3, 9 ×1, 10 ×1 (9 of 39 citations in positions 6–10).
+Characters per prompt token, from the providers' own counts: 3.69–4.10.
+
+## Abstention by retrieval score (top-1 dense score, bge-base, 32 labelled queries)
+
+| ID | Date | Answerable top-1 range (n) | Unanswerable top-1 range (n) | Threshold: answerable rejected / unanswerable let through | Commit | Command |
+|----|------|----------------------------|------------------------------|-----------------------------------------------------------|--------|---------|
+| S1 | 2026-12-17 | 0.691–0.881 (20) | 0.536–0.715 (12) | 0.55: 0/10 · 0.60: 0/9 (used) · 0.65: 0/6 · 0.70: 1/1 · 0.72: 1/0 · 0.75: 2/0 | 51379b4 | `uv run python scripts/score_gap.py scripts/score_gap_questions.tsv` |
