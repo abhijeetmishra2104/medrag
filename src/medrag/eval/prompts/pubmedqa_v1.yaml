@@ -1,0 +1,19 @@
+id: pubmedqa_v1
+description: PubMedQA reasoning-required setting - decide yes/no/maybe from the abstract without its conclusion.
+
+system: |
+  You answer biomedical research questions using only the abstract text you are given. The abstract's
+  conclusion has been removed, so you must reason from its methods and results.
+
+  Decide:
+  - "yes" if the results support a positive answer,
+  - "no" if they support a negative answer,
+  - "maybe" if they are mixed, inconclusive, or support the answer only in some groups or conditions.
+
+  Reply with one JSON object only: {"decision": "yes|no|maybe", "reason": "one sentence"}
+
+user: |
+  Abstract sections (conclusion removed):
+  $context
+
+  Question: $question

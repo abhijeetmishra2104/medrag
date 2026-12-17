@@ -154,3 +154,61 @@ def beir(
                 ],
             )
             typer.echo(f"  recorded as {row} in docs/RESULTS.md")
+
+
+@app.command()
+def pubmedqa(
+    sample: Annotated[
+        int, typer.Option(help="Questions sampled from the 500-question test split.")
+    ] = 150,
+    seed: int = 0,
+    provider: Annotated[
+        str | None, typer.Option(help="Answering provider (default: configured).")
+    ] = None,
+    root: Path = Path("data/pubmedqa"),
+    record: Annotated[
+        bool, typer.Option(help="Append a row to docs/RESULTS.md when complete.")
+    ] = True,
+) -> None:
+    """PubMedQA yes/no/maybe accuracy of the answering model (reasoning-required setting)."""
+    from medrag.eval import pubmedqa as pq
+    from medrag.eval.results import append_row, fmt, git_commit
+    from medrag.eval.stats import bootstrap_ci
+    from medrag.llm import build_client
+
+    settings = load_settings()
+    llm = build_client(settings, provider, with_fallback=False)
+    pq.download(root)
+    items = pq.load_test(root, sample, seed)
+    typer.echo(f"PubMedQA: {len(items)} test questions, answered by {llm.name}")
+    records = pq.answer_all(items, llm)
+    scores = pq.score(records)
+    ci = bootstrap_ci(scores["accuracy_values"])
+    out = Path("artifacts/eval/pubmedqa") / f"{llm.name.replace('/', '_')}_n{sample}_s{seed}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"scores": scores, "records": records}, indent=2))
+    typer.echo(
+        f"  accuracy {ci} (n={scores['n']}), macro-F1 {scores['macro_f1']:.3f}, "
+        f"predicted {scores['predicted']}, gold {scores['gold']}, skipped {scores['skipped']}"
+    )
+    if scores["skipped"]:
+        typer.secho(
+            "incomplete (daily limit): run again later; answers so far are cached.",
+            fg=typer.colors.YELLOW,
+        )
+    elif record:
+        row = append_row(
+            "PubMedQA (answer accuracy)",
+            "P",
+            [
+                llm.name,
+                "reasoning required, prompt pubmedqa_v1, temperature 0",
+                f"{scores['n']} of 500 (seed {seed})",
+                str(ci),
+                fmt(scores["macro_f1"]),
+                f"{scores['invalid']}",
+                git_commit(),
+                _command_line(),
+            ],
+        )
+        typer.echo(f"  recorded as {row} in docs/RESULTS.md")
