@@ -8,10 +8,14 @@ new rows. Each row names the commit and the command that produced it.
 | ID | Date | Configuration | Split | Recall@10 | nDCG@10 | MRR@10 | Faithfulness | Answer correct | Abstain acc. | p95 latency | Commit | Command |
 |----|------|---------------|-------|-----------|---------|--------|--------------|----------------|--------------|-------------|--------|---------|
 
-## Public benchmarks (retriever only, nDCG@10)
+## Public benchmarks (retriever only)
 
-| ID | Date | Retriever | NFCorpus | SciFact | TREC-COVID | Commit | Command |
-|----|------|-----------|----------|---------|------------|--------|---------|
+BEIR test splits, exact (brute-force) search over the whole benchmark corpus, title + text embedded as one
+passage, graded nDCG@10 as `trec_eval` computes it. Published numbers for the same model are only a sanity
+check: small differences come from text joining, truncation and tie handling.
+
+| ID | Date | Retriever | Dataset | Queries | Documents | nDCG@10 | Recall@10 | Recall@100 | MRR@10 | Commit | Command |
+|----|------|-----------|---------|---------|-----------|---------|-----------|------------|--------|--------|---------|
 
 ## PubMedQA (answer accuracy)
 

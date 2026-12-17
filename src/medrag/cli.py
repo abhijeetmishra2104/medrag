@@ -13,6 +13,7 @@ import typer
 from medrag import __version__
 from medrag.config import load_settings
 from medrag.doctor import run_checks
+from medrag.eval.cli import app as eval_app
 from medrag.index.chunk import ChunkConfig, build_chunks
 from medrag.ingest.build import build_corpus
 from medrag.ingest.download import DownloadError, PubMedDownloader
@@ -28,6 +29,8 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
+
+app.add_typer(eval_app, name="eval")
 
 _COLORS = {"ok": typer.colors.GREEN, "warn": typer.colors.YELLOW, "fail": typer.colors.RED}
 
