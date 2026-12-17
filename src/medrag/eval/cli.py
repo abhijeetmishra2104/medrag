@@ -212,3 +212,254 @@ def pubmedqa(
             ],
         )
         typer.echo(f"  recorded as {row} in docs/RESULTS.md")
+
+
+def _key(prompt: str, choices: str) -> str:
+    """Read one key press from ``choices`` (case-insensitive)."""
+    import click
+
+    while True:
+        typer.echo(prompt, nl=False)
+        ch = click.getchar().lower()
+        typer.echo(ch)
+        if ch in choices:
+            return ch
+
+
+def _wrap(text: str, indent: str = "    ") -> str:
+    import textwrap
+
+    return "\n".join(
+        textwrap.fill(p, 100, initial_indent=indent, subsequent_indent=indent)
+        for p in text.splitlines()
+        if p.strip()
+    )
+
+
+@app.command()
+def review(
+    golden: Path = Path("eval/golden/golden_v1.jsonl"),
+    qrels: Path = Path("eval/golden/qrels_v1.jsonl"),
+    corpus: Path = Path("data/corpus"),
+    again: Annotated[bool, typer.Option(help="Also show questions reviewed before.")] = False,
+    only: Annotated[str | None, typer.Option(help="Only this question type.")] = None,
+) -> None:
+    """Review the golden questions one by one: approve, edit, reject or skip. Saved after each one."""
+    from datetime import date
+
+    from medrag.eval.draft import fetch_docs
+    from medrag.eval.golden import load_golden, load_qrels, save_golden
+
+    items = load_golden(golden, include_rejected=True)
+    grades = load_qrels(qrels)
+    todo = [
+        i
+        for i in items
+        if (again or i.review.status == "unreviewed") and (only is None or i.qtype == only)
+    ]
+    if not todo:
+        typer.echo("Nothing to review.")
+        return
+    wanted = set()
+    for i in todo:
+        wanted.update(i.source_pmids)
+        wanted.update(p for p, g in grades.get(i.id, {}).items() if g >= 1)
+    typer.echo(f"Loading {len(wanted)} abstracts ...")
+    docs = fetch_docs(corpus, wanted)
+    counts = {
+        s: sum(i.review.status == s for i in items) for s in ("approved", "edited", "rejected")
+    }
+    typer.echo(
+        f"{len(todo)} to review. So far: {counts}.\n"
+        "Keys: a approve, e edit, r reject, s skip, q quit.\n"
+    )
+    for n, item in enumerate(todo, start=1):
+        typer.secho(
+            f"\n[{n}/{len(todo)}] {item.id}  {item.qtype}  {item.difficulty}  split {item.split}"
+            f"  expected: {item.expected}  status: {item.review.status}",
+            bold=True,
+        )
+        if item.review.note:
+            typer.secho(f"  note: {item.review.note}", fg=typer.colors.YELLOW)
+        typer.secho(f"  Q: {item.question}", fg=typer.colors.CYAN)
+        typer.echo(f"  Gold answer:\n{_wrap(item.gold_answer)}")
+        for fact in item.key_facts:
+            typer.echo(f"    - {fact}")
+        for pmid in item.source_pmids:
+            d = docs.get(pmid)
+            if d:
+                typer.secho(f"  Source PMID {pmid}: {d.title} ({d.journal}, {d.year})", bold=True)
+                typer.echo(_wrap(d.abstract))
+        others = sorted(
+            (
+                (g, p)
+                for p, g in grades.get(item.id, {}).items()
+                if g >= 1 and p not in item.source_pmids
+            ),
+            reverse=True,
+        )
+        if others:
+            typer.echo("  Other papers the judge found relevant (2 = answers, 1 = partly):")
+            for g, p in others[:6]:
+                title = docs[p].title if p in docs else ""
+                typer.echo(f"    [{g}] PMID {p}: {title[:110]}")
+        key = _key("  a/e/r/s/q > ", "aersq")
+        if key == "q":
+            break
+        if key == "s":
+            continue
+        if key == "a":
+            item.review.status = "approved"
+        elif key == "r":
+            item.review.status = "rejected"
+            reason = typer.prompt("  reason", default="", show_default=False)
+            if reason:
+                item.review.note = f"{item.review.note}; human: {reason}".lstrip("; ")
+        elif key == "e":
+            item.origin.setdefault("original_question", item.question)
+            item.origin.setdefault("original_gold_answer", item.gold_answer)
+            item.question = typer.prompt("  question", default=item.question)
+            item.gold_answer = typer.prompt("  gold answer", default=item.gold_answer)
+            facts = typer.prompt(
+                "  key facts (separate with ' | ')", default=" | ".join(item.key_facts)
+            )
+            item.key_facts = [f.strip() for f in facts.split("|") if f.strip()]
+            item.review.status = "edited"
+        item.review.reviewed_at = date.today().isoformat()
+        save_golden(items, golden)
+    counts = {
+        s: sum(i.review.status == s for i in items)
+        for s in ("unreviewed", "approved", "edited", "rejected")
+    }
+    typer.echo(f"\nSaved {golden}: {counts}")
+
+
+def _latest_run(name: str | None) -> Path:
+    from medrag.eval.runner import RUNS_DIR
+
+    runs = sorted(p for p in RUNS_DIR.glob("*") if p.is_dir() and (p / "results.jsonl").exists())
+    if name:
+        runs = [p for p in runs if name in p.name]
+    if not runs:
+        raise typer.BadParameter("no run folder found; run `medrag eval --config ...` first")
+    return runs[-1]
+
+
+@app.command()
+def label(
+    run_dir: Annotated[
+        Path | None, typer.Argument(help="Run folder (default: the latest).")
+    ] = None,
+    n: Annotated[int, typer.Option(help="Answers to label in total.")] = 50,
+    seed: int = 0,
+    labeller: str = "owner",
+    corpus: Path = Path("data/corpus"),
+) -> None:
+    """Label answers by hand (correctness and faithfulness), to check the LLM judge against a person.
+
+    The judge's own verdicts are not shown, so they cannot sway you.
+    """
+    from datetime import date
+
+    from medrag.eval import human
+    from medrag.eval.draft import fetch_docs
+    from medrag.eval.golden import load_golden
+
+    run_dir = run_dir or _latest_run(None)
+    records = [json.loads(x) for x in (run_dir / "results.jsonl").read_text().splitlines()]
+    meta = json.loads((run_dir / "config.json").read_text())
+    items = {i.id: i for i in load_golden(Path(meta["golden"]), include_rejected=True)}
+    done = human.load_human()
+    picked = human.pick_for_labelling(records, n, seed)
+    todo = [r for r in picked if (r["id"], human.answer_sha(r["answer"])) not in done]
+    typer.echo(
+        f"{run_dir}: {len(picked)} answers picked, {len(picked) - len(todo)} labelled already."
+    )
+    if not todo:
+        return
+    docs = fetch_docs(corpus, {p for r in todo for p in r.get("passages", [])})
+    for k, r in enumerate(todo, start=1):
+        item = items[r["id"]]
+        typer.secho(f"\n[{k}/{len(todo)}] {r['id']} ({r['qtype']})", bold=True)
+        typer.secho(f"  Q: {item.question}", fg=typer.colors.CYAN)
+        typer.echo(f"  Gold answer:\n{_wrap(item.gold_answer)}")
+        for fact in item.key_facts:
+            typer.echo(f"    - {fact}")
+        typer.secho("  Passages the system was given:", bold=True)
+        for num, pmid in enumerate(r.get("passages", []), start=1):
+            d = docs.get(pmid)
+            if d:
+                typer.echo(f"  [{num}] {d.title} ({d.year})")
+                typer.echo(_wrap(d.abstract, "      "))
+        typer.secho("  System answer:", bold=True)
+        typer.secho(_wrap(r["answer"]), fg=typer.colors.GREEN)
+        c = _key("  Correct vs gold? c correct, p partial, i incorrect, s skip, q quit > ", "cpisq")
+        if c == "q":
+            break
+        if c == "s":
+            continue
+        f = _key(
+            "  Every claim supported by the passages it cites? y yes, p partly, n no > ", "ypn"
+        )
+        note = typer.prompt("  note (optional)", default="", show_default=False)
+        human.save_human(
+            human.HumanLabel(
+                qid=r["id"],
+                answer_sha=human.answer_sha(r["answer"]),
+                correctness={"c": "correct", "p": "partial", "i": "incorrect"}[c],
+                faithful={"y": "yes", "p": "partial", "n": "no"}[f],
+                labeller=labeller,
+                date=date.today().isoformat(),
+                run=str(run_dir),
+                note=note,
+            )
+        )
+    typer.echo(f"\nLabels saved to {human.LABELS_PATH}. Next: `uv run medrag eval agreement`.")
+
+
+@app.command()
+def agreement(
+    run_dir: Annotated[
+        Path | None, typer.Argument(help="Run folder (default: the latest).")
+    ] = None,
+    record: Annotated[bool, typer.Option(help="Append a row to docs/RESULTS.md.")] = True,
+) -> None:
+    """How often the LLM judge agrees with the hand labels (exact agreement and Cohen's kappa)."""
+    from medrag.eval import human
+    from medrag.eval.results import append_row, git_commit
+
+    run_dir = run_dir or _latest_run(None)
+    records = [json.loads(x) for x in (run_dir / "results.jsonl").read_text().splitlines()]
+    meta = json.loads((run_dir / "config.json").read_text())
+    result = human.agreement(records, human.load_human())
+    (run_dir / "agreement.json").write_text(json.dumps(result, indent=2))
+    for name, r in result.items():
+        if not r["n"]:
+            typer.echo(f"{name}: no labelled answers in this run")
+            continue
+        typer.echo(
+            f"{name}: n={r['n']}  exact agreement {r['exact_agreement']:.3f}  kappa {r['kappa']:.3f}"
+            f"  weighted kappa {r['weighted_kappa']:.3f}  binary agreement {r['binary_agreement']:.3f}"
+        )
+        typer.echo(f"  rows = human, columns = judge, classes {r['classes']}:")
+        for cls, row in zip(r["classes"], r["confusion"], strict=True):
+            typer.echo(f"    {cls:10s} {row}")
+    c, f = result["correctness"], result["faithfulness"]
+    if record and c["n"]:
+        row = append_row(
+            "Judge agreement with hand labels",
+            "J",
+            [
+                meta["judge"],
+                "judge_correctness_v1, judge_faithfulness_v1",
+                str(run_dir),
+                str(c["n"]),
+                f"{c['exact_agreement']:.3f} / {c['kappa']:.3f} / {c['weighted_kappa']:.3f}",
+                "n/a"
+                if not f["n"]
+                else f"{f['exact_agreement']:.3f} / {f['kappa']:.3f} / {f['weighted_kappa']:.3f}",
+                git_commit(),
+                _command_line(),
+            ],
+        )
+        typer.echo(f"recorded as {row} in docs/RESULTS.md")
