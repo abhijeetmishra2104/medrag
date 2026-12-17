@@ -3,7 +3,8 @@
 answer	Does metformin use lower the risk of colorectal cancer?
 answer	What gastrointestinal side effects of semaglutide have been reported in clinical trials?
 answer	Is long COVID associated with cognitive impairment?
-answer	Does vitamin D supplementation reduce falls in older adults?
+# The corpus has no study of vitamin D for falls (a text scan finds only passing mentions in reviews).
+abstain	Does vitamin D supplementation reduce falls in older adults?
 answer	How effective is cognitive behavioural therapy for insomnia?
 answer	Do SGLT2 inhibitors reduce hospitalisation for heart failure?
 answer	Is long-term exposure to air pollution associated with dementia?
