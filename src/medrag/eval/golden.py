@@ -179,3 +179,62 @@ def append_labels(labels: Iterable[Label], path: Path) -> int:
             f.write(json.dumps(asdict(label)) + "\n")
             n += 1
     return n
+
+
+# --- dev / test split ---------------------------------------------------------------------------------
+
+
+def _stable_hash(text: str, seed: int) -> int:
+    import hashlib
+
+    return int.from_bytes(hashlib.sha1(f"{seed}:{text}".encode()).digest()[:8], "big")
+
+
+def assign_splits(items: list[GoldenItem], dev_share: float = 0.4, seed: int = 0) -> None:
+    """Set ``item.split`` in place: about ``dev_share`` of each question type goes to dev.
+
+    Questions that share a source paper always land in the same split (they are joined into groups
+    first), so a paper seen while tuning on dev never decides a test question.
+    """
+    parent = list(range(len(items)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first_with: dict[int, int] = {}
+    for i, item in enumerate(items):
+        for pmid in item.source_pmids:
+            if pmid in first_with:
+                parent[find(i)] = find(first_with[pmid])
+            else:
+                first_with[pmid] = i
+    groups: dict[int, list[int]] = defaultdict(list)
+    for i in range(len(items)):
+        groups[find(i)].append(i)
+    by_type: dict[str, list[list[int]]] = defaultdict(list)
+    for members in groups.values():
+        by_type[items[min(members)].qtype].append(members)
+    for type_groups in by_type.values():
+        type_groups.sort(key=lambda g: _stable_hash(items[min(g)].question, seed))
+        n_items = sum(len(g) for g in type_groups)
+        dev_items = 0
+        for members in type_groups:
+            split = "dev" if dev_items < round(dev_share * n_items) else "test"
+            if split == "dev":
+                dev_items += len(members)
+            for i in members:
+                items[i].split = split  # type: ignore[assignment]
+
+
+def pick_smoke(items: list[GoldenItem], per_type: int = 2, seed: int = 0) -> None:
+    """Mark ``per_type`` dev questions of each type as the smoke subset (in place)."""
+    for item in items:
+        item.smoke = False
+    for qtype in QTYPES:
+        dev = [i for i in items if i.split == "dev" and i.qtype == qtype]
+        dev.sort(key=lambda i: _stable_hash(i.id, seed))
+        for item in dev[:per_type]:
+            item.smoke = True

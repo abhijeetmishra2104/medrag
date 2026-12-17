@@ -134,3 +134,24 @@ def test_writer_prompts_load_and_render(name: str) -> None:
 def test_unknown_prompt_is_an_error() -> None:
     with pytest.raises(ValueError):
         load_eval_prompt("nope_v9")
+
+
+def test_splits_keep_shared_papers_together_and_follow_the_share() -> None:
+    from medrag.eval.golden import assign_splits, pick_smoke
+
+    items = [_item(i) for i in range(1, 21)]  # 20 single_fact questions, distinct sources
+    items.append(
+        _item(21, qtype="synthesis", source_pmids=[101, 102])
+    )  # shares q1's and q2's source
+    items += [_item(30 + i, qtype="numeric") for i in range(10)]
+    assign_splits(items, dev_share=0.4, seed=1)
+    by_id = {i.id: i for i in items}
+    assert by_id["q0001"].split == by_id["q0002"].split == by_id["q0021"].split
+    numeric = [i for i in items if i.qtype == "numeric"]
+    assert sum(i.split == "dev" for i in numeric) == 4
+    single = [i for i in items if i.qtype == "single_fact"]
+    assert 7 <= sum(i.split == "dev" for i in single) <= 10
+    pick_smoke(items, per_type=2)
+    smoke = [i for i in items if i.smoke]
+    assert all(i.split == "dev" for i in smoke)
+    assert sum(i.qtype == "numeric" for i in smoke) == 2
