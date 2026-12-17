@@ -76,6 +76,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
             model="nvidia/nemotron-3-ultra-550b-a55b",
             api_key_name="nvidia_api_key",
             requests_per_minute=30,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         ),
         "gemini": ProviderSettings(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai",

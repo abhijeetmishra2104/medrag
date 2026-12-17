@@ -34,6 +34,9 @@ llm:
       model: nvidia/nemotron-3-ultra-550b-a55b
       api_key_name: nvidia_api_key
       requests_per_minute: 30   # conservative; the client retries on HTTP 429
+      extra_body:         # thinking on, its reasoning filled max_tokens and cut 4 of 13 answers off
+        chat_template_kwargs:
+          enable_thinking: false
     gemini:               # free tier; Google may use free-tier prompts to improve its products
       kind: openai_compatible
       base_url: https://generativelanguage.googleapis.com/v1beta/openai
