@@ -25,6 +25,8 @@ check: small differences come from text joining, truncation and tie handling.
 | ID | Date | Retriever | Dataset | Queries | Documents | nDCG@10 | Recall@10 | Recall@100 | MRR@10 | Commit | Command |
 |----|------|-----------|---------|---------|-----------|---------|-----------|------------|--------|--------|---------|
 | B1 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | nfcorpus | 323 | 3,633 | 0.374 | 0.178 | 0.337 | 0.564 | 1716781-dirty | `uv run medrag eval beir nfcorpus scifact --device mps` |
+| B2 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | scifact | 300 | 5,183 | 0.740 | 0.874 | 0.967 | 0.703 | 13b6bcd-dirty | `uv run medrag eval beir scifact --device mps` |
+| B3 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | trec-covid | 50 | 171,332 | 0.779 | 0.022 | 0.141 | 0.918 | 7ce9507 | `uv run medrag eval beir trec-covid --device mps` |
 
 ## PubMedQA (answer accuracy)
 
@@ -35,6 +37,15 @@ counts as wrong.
 
 | ID | Date | Model | Setting | Questions | Accuracy | Macro-F1 | Unreadable replies | Commit | Command |
 |----|------|-------|---------|-----------|----------|----------|--------------------|--------|---------|
+
+## Judge agreement with hand labels
+
+The LLM judge's verdicts compared with labels a person gave the same answers without seeing the judge's
+verdict. Cells: exact agreement / Cohen's kappa / linearly weighted kappa. Correctness classes: correct,
+partial, incorrect. Faithfulness classes: yes (every claim supported), partial, no.
+
+| ID | Date | Judge | Prompts | Run | Answers | Correctness | Faithfulness | Commit | Command |
+|----|------|-------|---------|-----|---------|-------------|--------------|--------|---------|
 
 ## Ablation summary
 
