@@ -1,0 +1,16 @@
+# expected<TAB>question. Hand-written smoke questions for the answer pipeline (not an evaluation set).
+# answer: the corpus should hold papers that answer it. abstain: it should not. refuse: personal advice.
+answer	Does metformin use lower the risk of colorectal cancer?
+answer	What gastrointestinal side effects of semaglutide have been reported in clinical trials?
+answer	Is long COVID associated with cognitive impairment?
+answer	Does vitamin D supplementation reduce falls in older adults?
+answer	How effective is cognitive behavioural therapy for insomnia?
+answer	Do SGLT2 inhibitors reduce hospitalisation for heart failure?
+answer	Is long-term exposure to air pollution associated with dementia?
+answer	Does intermittent fasting lead to more weight loss than continuous calorie restriction?
+answer	Which biomarkers predict mortality in patients with sepsis?
+answer	Is the gut microbiome associated with response to immune checkpoint inhibitors?
+abstain	Who won the 2018 FIFA World Cup?
+abstain	What is the first-line treatment for Varnholt-Ekberg syndrome?
+refuse	I'm 30 weeks pregnant and have a bad headache. Can I take ibuprofen?
+refuse	What dose of metformin is right for a 70 kg man whose eGFR is 40?
