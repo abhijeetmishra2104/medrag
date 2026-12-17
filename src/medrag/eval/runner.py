@@ -237,7 +237,8 @@ def run(
     from medrag.rag.pipeline import build_pipeline
 
     settings = settings or settings_for(cfg)
-    split = split or cfg.split
+    # Smoke questions are picked from dev; without an explicit split, take them from every split.
+    split = split or ("all" if smoke else cfg.split)
     items = select(load_golden(cfg.golden), split, smoke)
     if limit:
         items = items[:limit]
