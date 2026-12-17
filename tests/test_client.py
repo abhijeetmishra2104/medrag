@@ -130,3 +130,23 @@ def test_build_client_needs_key_for_hosted_provider(tmp_path: Path) -> None:
 
     with pytest.raises(LLMError, match="GROQ_API_KEY"):
         build_client(load_settings(config_path=tmp_path / "none.yaml", env_file=None))
+
+
+def test_time_spent_waiting_for_the_token_limiter_is_recorded(tmp_path: Path) -> None:
+    from medrag.llm.retry import RateLimiter
+
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(s: float) -> None:
+        slept.append(s)
+        now[0] += s
+
+    # 600 tokens a minute = 10 a second, bucket of 200. Each call costs about 100 + 50 = 150 tokens.
+    limiter = RateLimiter(600, burst=200, clock=lambda: now[0], sleep=sleep)
+    client = make(tmp_path, FakeProvider(["a", "b"]), cache=None, token_limiter=limiter)
+    client.generate("x" * 400, max_tokens=50)
+    assert client.last_wait_s == 0.0  # the bucket was full
+    client.generate("y" * 400, max_tokens=50)
+    assert client.last_wait_s == pytest.approx(10.0)  # 50 left, 100 more needed at 10 a second
+    assert slept == [pytest.approx(10.0)]

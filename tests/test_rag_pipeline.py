@@ -78,6 +78,7 @@ def test_trace_line_has_inputs_ids_prompt_output_and_timings(tmp_path: Path) -> 
     assert line["citations"] == [{"number": 1, "pmid": 111}]
     assert line["ok"] is True and line["citation_check"]["ok"] is True
     assert set(line["timings_ms"]) >= {"retrieve", "generate", "total"}
+    assert line["prompt_chars"] > line["context_tokens"] > 0
     assert line["config"]["retrieve_k"] == 20
 
 

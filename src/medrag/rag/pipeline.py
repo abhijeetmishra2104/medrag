@@ -96,6 +96,8 @@ class RAGResult:
     usage: dict[str, int] = field(default_factory=dict)
     context_tokens: int = 0
     """Estimated tokens of passage text given to the model."""
+    prompt_chars: int = 0
+    """Characters in the whole prompt (system + user), to compare with the provider's token count."""
     timings_ms: dict[str, float] = field(default_factory=dict)
     cached: bool = False
     raw_output: str = ""
@@ -130,6 +132,7 @@ class RAGResult:
                 for p in self.passages
             ],
             "context_tokens": self.context_tokens,
+            "prompt_chars": self.prompt_chars,
             "prompt_id": self.prompt_id,
             "prompt_sha": self.prompt_sha,
             "model": self.model,
@@ -219,8 +222,13 @@ class RAGPipeline:
 
             with stage("prompt"):
                 messages = self.prompt.render(question, result.passages)
+                result.prompt_chars = sum(len(m["content"]) for m in messages)
             with stage("generate"):
                 response = self._generate(messages, use_cache)
+            wait_s = getattr(self.llm, "last_wait_s", 0.0)
+            if wait_s:
+                # Part of "generate" spent waiting for our own rate limiter, not for the model.
+                timings["rate_limit_wait"] = round(wait_s * 1000, 1)
             self._read_response(result, response)
         except LLMError as exc:
             result.status = "error"

@@ -64,6 +64,8 @@ class LLMClient:
         self._sleep = sleep
         self.network_calls = 0
         """Requests actually sent to the provider (cache hits do not count)."""
+        self.last_wait_s = 0.0
+        """Seconds the last ``generate`` call spent waiting for the rate limiters (not the network)."""
 
     @property
     def total_network_calls(self) -> int:
@@ -88,9 +90,9 @@ class LLMClient:
 
     def _wait_for_slot(self, messages: list[Message], params: dict[str, Any]) -> None:
         if self.limiter is not None:
-            self.limiter.acquire()
+            self.last_wait_s += self.limiter.acquire()
         if self.token_limiter is not None:
-            self.token_limiter.acquire(estimate_tokens(messages, params))
+            self.last_wait_s += self.token_limiter.acquire(estimate_tokens(messages, params))
         self.network_calls += 1
 
     def generate(
@@ -100,6 +102,7 @@ class LLMClient:
         messages = as_messages(prompt)
         merged = {**self.defaults, **params}
         key = self._key(messages, merged)
+        self.last_wait_s = 0.0
         if self.cache is not None and use_cache:
             hit = self.cache.get(key)
             if hit is not None:
@@ -120,7 +123,9 @@ class LLMClient:
                 "llm.fallback",
                 extra={"fields": {"from": self.name, "to": self.fallback.name, "error": str(exc)}},
             )
-            return self.fallback.generate(messages, use_cache=use_cache, **params)
+            response = self.fallback.generate(messages, use_cache=use_cache, **params)
+            self.last_wait_s += self.fallback.last_wait_s
+            return response
         latency_ms = round((time.perf_counter() - start) * 1000)
         log.info(
             "llm.call",
@@ -129,6 +134,7 @@ class LLMClient:
                     "client": self.name,
                     "cache": "miss",
                     "latency_ms": latency_ms,
+                    "rate_limit_wait_ms": round(self.last_wait_s * 1000),
                     **response.usage,
                 }
             },
