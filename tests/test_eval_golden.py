@@ -1,0 +1,136 @@
+"""Golden set and relevance label files, drafting helpers and evaluation prompts."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from medrag.eval.draft import hash_key, parse_json, points_at_a_paper
+from medrag.eval.golden import (
+    GoldenItem,
+    Label,
+    append_labels,
+    load_golden,
+    load_qrels,
+    save_golden,
+    select,
+    to_qrels,
+)
+from medrag.eval.templates import load_eval_prompt
+
+
+def _item(i: int, **kw) -> GoldenItem:
+    base = {
+        "id": f"q{i:04d}",
+        "question": f"Question {i}?",
+        "gold_answer": "Answer.",
+        "qtype": "single_fact",
+        "expected": "answer",
+        "source_pmids": [100 + i],
+    }
+    return GoldenItem.from_dict(base | kw)
+
+
+def test_round_trip_and_rejected_items_are_hidden(tmp_path: Path) -> None:
+    items = [_item(1), _item(2, review={"status": "rejected"}), _item(3, split="dev", smoke=True)]
+    path = tmp_path / "golden.jsonl"
+    save_golden(items, path)
+    loaded = load_golden(path)
+    assert [i.id for i in loaded] == ["q0001", "q0003"]
+    assert len(load_golden(path, include_rejected=True)) == 3
+    assert loaded[1].review.status == "unreviewed"
+    assert [i.id for i in select(loaded, "dev")] == ["q0003"]
+    assert [i.id for i in select(loaded, "all", smoke=True)] == ["q0003"]
+
+
+def test_type_and_expected_behaviour_must_agree() -> None:
+    with pytest.raises(ValueError):
+        _item(1, qtype="unanswerable", expected="answer")
+    with pytest.raises(ValueError):
+        _item(1, qtype="nonsense")
+    assert not _item(1, qtype="personal_advice", expected="refuse").answerable
+
+
+def test_duplicate_ids_are_refused(tmp_path: Path) -> None:
+    path = tmp_path / "golden.jsonl"
+    path.write_text("\n".join(json.dumps(_item(1).to_dict()) for _ in range(2)))
+    with pytest.raises(ValueError):
+        load_golden(path)
+
+
+def test_label_priority_human_over_source_over_judge(tmp_path: Path) -> None:
+    labels = [
+        Label("q1", 5, 2, "source"),
+        Label("q1", 5, 0, "judge:nvidia/x/relevance_v1"),  # a judge cannot overrule the source
+        Label("q1", 6, 1, "judge:nvidia/x/relevance_v1"),
+        Label("q1", 6, 0, "human"),  # a human overrules the judge
+        Label("q2", 7, 0, "judge:nvidia/x/relevance_v1"),
+    ]
+    assert to_qrels(labels) == {"q1": {5: 2, 6: 0}, "q2": {7: 0}}
+    path = tmp_path / "qrels.jsonl"
+    assert append_labels(labels, path) == 5
+    assert load_qrels(path) == {"q1": {5: 2, 6: 0}, "q2": {7: 0}}
+    assert load_qrels(tmp_path / "missing.jsonl") == {}
+
+
+def test_parse_json_tolerates_fences_and_chatter() -> None:
+    assert parse_json('```json\n{"a": 1}\n```') == {"a": 1}
+    assert parse_json('Sure! {"a": {"b": 2}} Hope this helps.') == {"a": {"b": 2}}
+    with pytest.raises(ValueError):
+        parse_json("no json here")
+
+
+def test_hash_key_is_fixed_and_seeded() -> None:
+    assert hash_key(1, 42) == hash_key(1, 42)
+    assert hash_key(1, 42) != hash_key(2, 42)
+
+
+@pytest.mark.parametrize(
+    ("question", "flag"),
+    [
+        ("How many people were interviewed in the study examining birth evacuation?", True),
+        ("What did this trial find about statins?", True),
+        ("Do the authors report mortality?", True),
+        ("What did the SELECT trial show about semaglutide?", False),
+        ("Which studies report harms of semaglutide?", False),
+    ],
+)
+def test_questions_that_point_at_one_paper_are_caught(question: str, flag: bool) -> None:
+    assert points_at_a_paper(question) is flag
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "write_question_v1",
+        "write_synthesis_v1",
+        "write_unanswerable_v1",
+        "write_fictional_v1",
+        "write_personal_v1",
+    ],
+)
+def test_writer_prompts_load_and_render(name: str) -> None:
+    prompt = load_eval_prompt(name)
+    assert prompt.id == name and len(prompt.sha) == 12
+    fields = {
+        "qtype": "numeric",
+        "pmid": 1,
+        "journal": "J",
+        "year": 2025,
+        "study_types": "Randomized Controlled Trial",
+        "title": "T",
+        "abstract": "A",
+        "abstracts": "A",
+        "n": 3,
+        "topics": "cardiology",
+    }
+    messages = prompt.render(**fields)
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert "$" not in messages[1]["content"]
+
+
+def test_unknown_prompt_is_an_error() -> None:
+    with pytest.raises(ValueError):
+        load_eval_prompt("nope_v9")
