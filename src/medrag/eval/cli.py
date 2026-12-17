@@ -23,6 +23,87 @@ def _command_line() -> str:
     return f"`uv run medrag {args}`"
 
 
+@app.callback()
+def main(
+    ctx: typer.Context,
+    config: Annotated[
+        str | None,
+        typer.Option("--config", "-c", help="A file in configs/eval/ (name or path)."),
+    ] = None,
+    split: Annotated[
+        str | None, typer.Option(help="dev | test | all (default: the config's).")
+    ] = None,
+    smoke: Annotated[bool, typer.Option(help="Only the small smoke subset.")] = False,
+    limit: Annotated[int | None, typer.Option(help="Only the first N questions.")] = None,
+    generate: Annotated[
+        bool, typer.Option(help="Answer the questions (off: retrieval only).")
+    ] = True,
+    judge: Annotated[bool, typer.Option(help="Judge the answers.")] = True,
+    record: Annotated[
+        bool | None,
+        typer.Option(help="Append to docs/RESULTS.md (default: yes, unless smoke/limit/partial)."),
+    ] = None,
+) -> None:
+    """Score a configuration on the golden set: `medrag eval --config baseline_dense`."""
+    if ctx.invoked_subcommand is not None:
+        return
+    if config is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(0)
+    from medrag.eval import report
+    from medrag.eval.results import append_row
+    from medrag.eval.runner import EvalConfig, run
+
+    cfg = EvalConfig.load(config)
+    typer.echo(f"{cfg.name}: {cfg.description}")
+    result = run(cfg, split=split, smoke=smoke, limit=limit, generate=generate, use_judge=judge)
+    meta = json.loads((result.run_dir / "config.json").read_text())
+    meta["run_dir"] = str(result.run_dir)
+    summary = report.summarize(result.records)
+    summary["complete"] = result.complete
+    (result.run_dir / "metrics.json").write_text(json.dumps(summary, indent=2, default=str))
+    (result.run_dir / "report.md").write_text(report.markdown(summary, result.records, meta))
+    m = summary["metrics"]
+
+    def show(key: str) -> str:
+        v = m[key]
+        return (
+            "n/a"
+            if v["n"] == 0
+            else f"{v['mean']:.3f} [{v['low']:.3f}, {v['high']:.3f}] (n={v['n']})"
+        )
+
+    typer.echo(f"\nrun folder: {result.run_dir}")
+    for key in (
+        "recall@10",
+        "ndcg@10",
+        "mrr@10",
+        "context_recall",
+        "faithfulness",
+        "citation_precision",
+        "citation_recall",
+        "correctness",
+        "abstain_right",
+        "refusal_right",
+    ):
+        typer.echo(f"  {key:20s} {show(key)}")
+    typer.echo(f"  failures: {summary['failures']}")
+    if not result.complete:
+        typer.secho(
+            "incomplete: some questions were not answered (daily quota?). Run the same command "
+            "again later; cached answers cost nothing.",
+            fg=typer.colors.YELLOW,
+        )
+    should_record = record if record is not None else (result.complete and not smoke and not limit)
+    if should_record and generate:
+        row = append_row(
+            "Retrieval and answer quality (own question set)",
+            "R",
+            report.results_cells(summary, meta, _command_line()),
+        )
+        typer.echo(f"recorded as {row} in docs/RESULTS.md")
+
+
 @app.command()
 def beir(
     datasets: Annotated[list[str], typer.Argument(help="nfcorpus, scifact, trec-covid")],

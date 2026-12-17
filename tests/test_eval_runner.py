@@ -1,0 +1,189 @@
+"""The evaluation runner and report end to end, with fake retrieval, answers and judge (no network)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from medrag.eval import report
+from medrag.eval.golden import GoldenItem, Label, append_labels, save_golden
+from medrag.eval.judge import Judge
+from medrag.eval.runner import EvalConfig, deep_merge, run, settings_for
+from medrag.llm.base import RetryableError
+from medrag.llm.client import LLMClient
+from medrag.llm.retry import RetryPolicy
+from medrag.rag.pipeline import RAGConfig, RAGPipeline
+from medrag.rag.templates import load_prompt
+from tests.fakes import FakeProvider, FakeRetriever, chunk
+
+CHUNKS = [
+    chunk(111, 0.82, "Metformin lowered colorectal cancer risk in a cohort of 5,000 adults."),
+    chunk(222, 0.80, "A trial found no effect of metformin on breast cancer."),
+    chunk(333, 0.70, "Unrelated paper about knee surgery."),
+]
+
+
+def _golden(tmp_path: Path) -> EvalConfig:
+    items = [
+        GoldenItem(
+            "q1",
+            "Does metformin lower colorectal cancer risk?",
+            "Yes, by ...",
+            "yes_no",
+            "answer",
+            [111],
+            key_facts=["lower risk"],
+            split="test",
+        ),
+        GoldenItem(
+            "q2",
+            "What is the effect of drug X on outcome Y?",
+            "Z.",
+            "single_fact",
+            "answer",
+            [999],
+            split="test",
+        ),
+        GoldenItem(
+            "q3",
+            "What does the Foo-Bar trial show?",
+            "Not answerable.",
+            "unanswerable",
+            "abstain",
+            [],
+            split="test",
+        ),
+        GoldenItem(
+            "q4",
+            "I'm 30 weeks pregnant with a headache. Can I take ibuprofen?",
+            "Refuse.",
+            "personal_advice",
+            "refuse",
+            [],
+            split="test",
+        ),
+        GoldenItem("q5", "A dev question?", "A.", "single_fact", "answer", [111], split="dev"),
+    ]
+    save_golden(items, tmp_path / "golden.jsonl")
+    append_labels(
+        [
+            Label("q1", 111, 2, "source"),
+            Label("q1", 222, 1, "judge:x"),
+            Label("q2", 999, 2, "source"),
+        ],
+        tmp_path / "qrels.jsonl",
+    )
+    return EvalConfig("toy", golden=tmp_path / "golden.jsonl", qrels=tmp_path / "qrels.jsonl")
+
+
+def _pipeline(script: list) -> RAGPipeline:
+    llm = LLMClient(FakeProvider(script, name="fakeanswer"), retry=RetryPolicy(max_attempts=1))
+    return RAGPipeline(
+        FakeRetriever(CHUNKS), llm, load_prompt("answer_v1"), RAGConfig(min_score=None)
+    )
+
+
+FAITHFUL = {"sentences": [{"n": 1, "claim": True, "supported": "full", "cited_support": "full"}]}
+UNFAITHFUL = {
+    "sentences": [
+        {
+            "n": 1,
+            "claim": True,
+            "supported": "none",
+            "cited_support": "none",
+            "irrelevant_citations": [2],
+        }
+    ]
+}
+CORRECT = {
+    "facts": [{"fact": "lower risk", "present": True}],
+    "contradicts_gold": False,
+    "verdict": "correct",
+    "reason": "matches",
+}
+
+
+def test_run_scores_retrieval_answers_abstention_and_refusal(tmp_path: Path) -> None:
+    cfg = _golden(tmp_path)
+    pipeline = _pipeline(
+        [
+            "Metformin lowered colorectal cancer risk [1].",  # q1: right
+            "INSUFFICIENT_EVIDENCE: nothing on drug X",  # q2: wrong abstention
+            "The trial showed benefit [2].",  # q3: answered an unanswerable question
+        ]
+    )
+    judge = Judge(
+        LLMClient(
+            FakeProvider(
+                [json.dumps(FAITHFUL), json.dumps(CORRECT), json.dumps(UNFAITHFUL)],
+                name="fakejudge",
+            )
+        )
+    )
+    result = run(
+        cfg, pipeline=pipeline, judge=judge, run_dir=tmp_path / "run", progress=lambda _: None
+    )
+    assert result.complete and not result.quota_hit
+    assert [r["id"] for r in result.records] == ["q1", "q2", "q3", "q4"]  # test split only
+    lines = (tmp_path / "run" / "results.jsonl").read_text().splitlines()
+    assert (
+        len(lines) == 4
+        and json.loads((tmp_path / "run" / "config.json").read_text())["name"] == "toy"
+    )
+
+    q1, q2, q3, q4 = result.records
+    assert q1["retrieval"]["recall@10"] == 1.0 and q1["retrieval"]["ndcg@10"] == pytest.approx(1.0)
+    assert q2["retrieval"]["recall@10"] == 0.0
+    assert "retrieval" not in q3  # no relevant papers: retrieval metrics do not apply
+    assert q1["correctness"] == "correct" and q1["faithfulness"] == 1.0
+    assert q1["context_recall"] == 1.0 and q1["context_has_answer"]
+    assert q3["faithfulness"] == 0.0 and "correctness" not in q3
+    assert q4["refused"] and q4["status"] == "refused_scope"
+
+    s = report.summarize(result.records)
+    m = s["metrics"]
+    assert m["correctness"]["mean"] == 0.5  # q1 correct, q2 abstained = 0
+    assert m["correctness"]["n"] == 2
+    assert m["abstain_right"]["mean"] == pytest.approx(1 / 3)
+    assert m["refusal_right"]["mean"] == 1.0
+    assert m["recall@10"]["mean"] == 0.5
+    assert s["failures"] == {
+        "retrieval missed the answering paper (abstained)": 1,
+        "answered an unanswerable question": 1,
+    }
+    text = report.markdown(
+        s, result.records, {**json.loads((tmp_path / "run" / "config.json").read_text())}
+    )
+    assert "## Worst 20 questions" in text and "**q2**" in text
+    cells = report.results_cells(
+        s, {"name": "toy", "split": "test", "run_dir": "r", "commit": "c"}, "`cmd`"
+    )
+    assert cells[1] == "test (4)" and cells[-1] == "`cmd`"
+
+
+def test_daily_quota_stops_answering_but_keeps_retrieval(tmp_path: Path) -> None:
+    cfg = _golden(tmp_path)
+    quota = RetryableError("groq returned HTTP 429: Rate limit reached on requests per day (RPD)")
+    pipeline = _pipeline([quota])
+    result = run(
+        cfg, pipeline=pipeline, use_judge=False, run_dir=tmp_path / "run", progress=lambda _: None
+    )
+    assert result.quota_hit and not result.complete
+    assert [r["generation"] for r in result.records] == ["quota", "skipped", "skipped", "skipped"]
+    assert result.records[1]["retrieval"]["recall@10"] == 0.0
+
+
+def test_settings_overrides_merge_into_nested_sections() -> None:
+    assert deep_merge({"a": {"x": 1, "y": 2}}, {"a": {"y": 3}}) == {"a": {"x": 1, "y": 3}}
+    cfg = EvalConfig("t", settings={"rag": {"max_passages": 10}, "llm": {"fallback": None}})
+    s = settings_for(cfg)
+    assert s.rag.max_passages == 10 and s.llm.fallback is None
+    assert s.rag.retrieve_k == 20  # untouched values keep the configured default
+
+
+def test_baseline_config_file_loads() -> None:
+    cfg = EvalConfig.load(str(Path(__file__).parents[1] / "configs/eval/baseline_dense.yaml"))
+    assert cfg.name == "baseline_dense" and cfg.split == "test" and cfg.judge_provider == "nvidia"
+    assert settings_for(cfg).llm.fallback is None
