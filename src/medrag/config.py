@@ -79,7 +79,7 @@ def _default_providers() -> dict[str, ProviderSettings]:
         ),
         "gemini": ProviderSettings(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-            model="gemini-2.5-flash-lite",
+            model="gemini-3.5-flash-lite",
             api_key_name="gemini_api_key",
             requests_per_minute=10,
         ),
@@ -196,8 +196,9 @@ class RAGSettings(BaseModel):
     temperature: float = Field(default=0.0, ge=0)
     max_tokens: int = Field(default=1024, gt=0)
     """Reply limit. Reasoning models spend part of it thinking, so it is larger than the answer needs."""
-    min_score: float | None = Field(default=None, ge=-1, le=1)
-    """If set, a best retrieval score below this abstains without calling the model. None: off."""
+    min_score: float | None = Field(default=0.60, ge=-1, le=1)
+    """A best retrieval score below this abstains without calling the model. None: off. A low floor for
+    clearly off-topic questions only; it depends on the embedding model, so re-check it when that changes."""
     trace_path: Path | None = Path("artifacts/traces/rag.jsonl")
     """One JSON line per question answered. None: no trace."""
 

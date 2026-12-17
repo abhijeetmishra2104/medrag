@@ -60,7 +60,7 @@ class RAGConfig:
     order: str = "score"
     temperature: float = 0.0
     max_tokens: int = 1024
-    min_score: float | None = None
+    min_score: float | None = 0.60
 
     @classmethod
     def from_settings(cls, settings: Settings) -> RAGConfig:

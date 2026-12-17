@@ -37,7 +37,7 @@ llm:
     gemini:               # free tier; Google may use free-tier prompts to improve its products
       kind: openai_compatible
       base_url: https://generativelanguage.googleapis.com/v1beta/openai
-      model: gemini-2.5-flash-lite
+      model: gemini-3.5-flash-lite   # 2.5-flash-lite was retired for new users (HTTP 404, 2026-12-17)
       api_key_name: gemini_api_key
       requests_per_minute: 10
     openrouter:           # ":free" models: 20 requests/min, 50/day without bought credits
@@ -94,3 +94,14 @@ index:
   quantization: scalar        # none | scalar | binary
   oversampling: 2.0
   rescore: true
+
+rag:
+  retrieve_k: 20              # chunks fetched; chunks of one paper are merged into one passage
+  max_passages: 6             # papers given to the model
+  context_tokens: 2500        # passage budget (about 4 characters per token)
+  order: score                # score: best first | edges: best at both ends, weakest in the middle
+  prompt: answer_v1           # a file in src/medrag/rag/prompts/
+  temperature: 0.0
+  max_tokens: 1024            # gpt-oss spends part of this on reasoning before it answers
+  min_score: 0.60             # best score below this = off-topic: abstain without a model call (bge-base)
+  trace_path: artifacts/traces/rag.jsonl
