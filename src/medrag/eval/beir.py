@@ -102,25 +102,38 @@ def load(folder: Path, split: str = "test") -> BeirData:
     return BeirData(folder.name, doc_ids, doc_texts, queries, qrels)
 
 
-def doc_vectors(data: BeirData, encoder: Encoder, cache: Path, batch_size: int = 32) -> np.ndarray:
-    """Document vectors, from ``cache`` if it matches the corpus size, else encoded and saved."""
+def doc_vectors(
+    data: BeirData, encoder: Encoder, cache: Path, batch_size: int = 32, block: int = 4096
+) -> np.ndarray:
+    """Document vectors, from ``cache`` if it matches the corpus size, else encoded and saved.
+
+    Encoding goes block by block (shortest texts first, so batches pad little), and each finished block is
+    saved next to the cache file: a stopped run resumes at the first missing block.
+    """
     if cache.exists():
         vecs = np.load(cache)
         if vecs.shape[0] == len(data.doc_ids):
             return vecs
-    # Encode shortest first: batches of similar length waste less padding.
-    order = np.argsort([len(t) for t in data.doc_texts])
-    vecs = np.zeros((len(order), 0), dtype=np.float32)
+    order = np.argsort([len(t) for t in data.doc_texts], kind="stable")
+    parts_dir = cache.with_suffix(".parts")
+    parts_dir.mkdir(parents=True, exist_ok=True)
     parts = []
-    step = 512
-    for start in range(0, len(order), step):
-        idx = order[start : start + step]
-        parts.append(encoder.encode_passages([data.doc_texts[i] for i in idx], batch_size))
+    for start in range(0, len(order), block):
+        part_path = parts_dir / f"{start:08d}-{len(order)}.npy"
+        if part_path.exists():
+            parts.append(np.load(part_path))
+            continue
+        idx = order[start : start + block]
+        vec = encoder.encode_passages([data.doc_texts[i] for i in idx], batch_size)
+        np.save(part_path, vec)
+        parts.append(vec)
         log.info("beir.encode", extra={"fields": {"done": start + len(idx), "of": len(order)}})
     vecs = np.zeros((len(order), parts[0].shape[1]), dtype=np.float32)
     vecs[order] = np.concatenate(parts)
-    cache.parent.mkdir(parents=True, exist_ok=True)
     np.save(cache, vecs)
+    for f in parts_dir.glob("*.npy"):
+        f.unlink()
+    parts_dir.rmdir()
     return vecs
 
 

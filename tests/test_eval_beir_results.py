@@ -86,3 +86,29 @@ def test_append_row_numbers_rows_per_table(tmp_path: Path) -> None:
 
 def test_fmt() -> None:
     assert fmt(0.12345) == "0.123" and fmt(float("nan")) == "n/a" and fmt(None) == "n/a"
+
+
+def test_doc_vectors_resume_from_saved_blocks(tmp_path: Path) -> None:
+    folder = tmp_path / "toy"
+    _write_beir(folder)
+    data = beir.load(folder)
+    cache = tmp_path / "v.npy"
+    full = beir.doc_vectors(data, KeywordEncoder(), cache, block=2)
+    assert not cache.with_suffix(".parts").exists()  # blocks are removed once the cache is whole
+    # Pretend a run stopped after the first block: only that block is on disk, the rest is encoded.
+    cache.unlink()
+    parts = cache.with_suffix(".parts")
+    parts.mkdir()
+    order = np.argsort([len(t) for t in data.doc_texts], kind="stable")
+    first = KeywordEncoder().encode_passages([data.doc_texts[i] for i in order[:2]])
+    np.save(parts / f"{0:08d}-3.npy", first)
+
+    class Counting(KeywordEncoder):
+        seen = 0
+
+        def encode_passages(self, texts, batch_size: int = 32):
+            Counting.seen += len(texts)
+            return super().encode_passages(texts)
+
+    again = beir.doc_vectors(data, Counting(), cache, block=2)
+    assert Counting.seen == 1 and np.allclose(again, full)
