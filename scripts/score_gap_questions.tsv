@@ -1,0 +1,34 @@
+# label<TAB>question. "in": the corpus covers it. "out": it does not (off-topic, or an invented disease or drug).
+in	Does metformin use lower the risk of colorectal cancer?
+in	What gastrointestinal side effects of semaglutide have been reported in clinical trials?
+in	Is long COVID associated with cognitive impairment?
+in	How effective is cognitive behavioural therapy for insomnia?
+in	Do SGLT2 inhibitors reduce hospitalisation for heart failure?
+in	Is long-term exposure to air pollution associated with dementia?
+in	Does intermittent fasting lead to more weight loss than continuous calorie restriction?
+in	Which biomarkers predict mortality in patients with sepsis?
+in	Is the gut microbiome associated with response to immune checkpoint inhibitors?
+in	Does tirzepatide cause more weight loss than semaglutide?
+in	What are risk factors for postpartum depression?
+in	Is screen time associated with myopia in children?
+in	Does exercise improve depressive symptoms?
+in	How common is carbapenem resistance in Klebsiella pneumoniae?
+out	Who won the 2018 FIFA World Cup?
+out	What is the capital of Australia?
+out	How do I bake sourdough bread?
+out	Who wrote Pride and Prejudice?
+out	What is the price of a new electric car?
+out	What is the first-line treatment for Varnholt-Ekberg syndrome?
+out	Does zentravimab reduce migraine frequency?
+out	Does Korvex syndrome respond to plasma exchange?
+out	What is the mechanism of action of the compound QX-7731 in gout?
+out	What is the survival rate of Thalbrin disease in children?
+# Short keyword queries, as people type into a search box.
+in	metformin colorectal cancer
+in	semaglutide nausea
+in	sepsis biomarkers
+in	CBT-I
+in	long covid brain fog
+in	PM2.5 dementia
+out	football
+out	zentravimab
