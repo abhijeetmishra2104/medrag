@@ -177,6 +177,31 @@ class IndexSettings(BaseModel):
     rescore: bool = True
 
 
+PassageOrder = Literal["score", "edges"]
+
+
+class RAGSettings(BaseModel):
+    """Answering: how much retrieved text the model sees, which prompt, and generation settings."""
+
+    retrieve_k: int = Field(default=20, gt=0)
+    """Chunks fetched from the index. More than ``max_passages``, because chunks of one paper are merged."""
+    max_passages: int = Field(default=6, gt=0)
+    """Papers (passages) given to the model at most."""
+    context_tokens: int = Field(default=2500, gt=0)
+    """Budget for the passage text in the prompt (estimated tokens, about 4 characters each)."""
+    order: PassageOrder = "score"
+    """``score``: best passage first. ``edges``: best passages at the start and end, weakest in the middle."""
+    prompt: str = "answer_v1"
+    """Prompt template id: a file ``<id>.yaml`` in ``medrag/rag/prompts/``."""
+    temperature: float = Field(default=0.0, ge=0)
+    max_tokens: int = Field(default=1024, gt=0)
+    """Reply limit. Reasoning models spend part of it thinking, so it is larger than the answer needs."""
+    min_score: float | None = Field(default=None, ge=-1, le=1)
+    """If set, a best retrieval score below this abstains without calling the model. None: off."""
+    trace_path: Path | None = Path("artifacts/traces/rag.jsonl")
+    """One JSON line per question answered. None: no trace."""
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MEDRAG_",
@@ -192,6 +217,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     index: IndexSettings = Field(default_factory=IndexSettings)
+    rag: RAGSettings = Field(default_factory=RAGSettings)
 
     # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.
     groq_api_key: SecretStr | None = Field(
