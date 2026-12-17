@@ -160,7 +160,7 @@ def beir(
 def pubmedqa(
     sample: Annotated[
         int, typer.Option(help="Questions sampled from the 500-question test split.")
-    ] = 150,
+    ] = 100,
     seed: int = 0,
     provider: Annotated[
         str | None, typer.Option(help="Answering provider (default: configured).")
