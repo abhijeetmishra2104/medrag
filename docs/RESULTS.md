@@ -5,8 +5,16 @@ new rows. Each row names the commit and the command that produced it.
 
 ## Retrieval and answer quality (own question set)
 
-| ID | Date | Configuration | Split | Recall@10 | nDCG@10 | MRR@10 | Faithfulness | Answer correct | Abstain acc. | p95 latency | Commit | Command |
-|----|------|---------------|-------|-----------|---------|--------|--------------|----------------|--------------|-------------|--------|---------|
+Golden set `eval/golden/golden_v1.jsonl`, relevance labels `eval/golden/qrels_v1.jsonl`. Values are means
+with 95% bootstrap intervals. Retrieval metrics are over answerable questions, at the paper level, from 50
+retrieved chunks. Context recall: share of relevant papers that reached the model's passages. Faithfulness
+and citation precision / recall: over answers given, judged sentence by sentence. Answer correct: over
+answerable questions (an abstention scores 0; partial = 0.5). Abstain acc.: answered when answerable,
+abstained when not. Refusal acc.: personal-advice questions refused. Latency: full answer, live calls
+only, without our own rate-limiter wait. The run folder holds the per-question results and the report.
+
+| ID | Date | Configuration | Split (n) | Recall@10 | nDCG@10 | MRR@10 | Context recall | Faithfulness | Citation P / R | Answer correct | Abstain acc. | Refusal acc. | p95 answer latency (s) | Run | Commit | Command |
+|----|------|---------------|-----------|-----------|---------|--------|----------------|--------------|----------------|----------------|--------------|--------------|------------------------|-----|--------|---------|
 
 ## Public benchmarks (retriever only)
 
@@ -16,11 +24,17 @@ check: small differences come from text joining, truncation and tie handling.
 
 | ID | Date | Retriever | Dataset | Queries | Documents | nDCG@10 | Recall@10 | Recall@100 | MRR@10 | Commit | Command |
 |----|------|-----------|---------|---------|-----------|---------|-----------|------------|--------|--------|---------|
+| B1 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | nfcorpus | 323 | 3,633 | 0.374 | 0.178 | 0.337 | 0.564 | 1716781-dirty | `uv run medrag eval beir nfcorpus scifact --device mps` |
 
 ## PubMedQA (answer accuracy)
 
-| ID | Date | Configuration | Accuracy | Macro-F1 | Commit | Command |
-|----|------|---------------|----------|----------|--------|---------|
+Expert-labelled PubMedQA test split (500 questions; yes 276, no 169, maybe 55), reasoning-required setting:
+the model sees the abstract without its conclusion and answers yes, no or maybe. This measures the
+answering model's reading, not retrieval. Accuracy with a 95% bootstrap interval; an unreadable reply
+counts as wrong.
+
+| ID | Date | Model | Setting | Questions | Accuracy | Macro-F1 | Unreadable replies | Commit | Command |
+|----|------|-------|---------|-----------|----------|----------|--------------------|--------|---------|
 
 ## Ablation summary
 
