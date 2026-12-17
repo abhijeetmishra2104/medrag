@@ -12,13 +12,23 @@ RESULTS_PATH = Path("docs/RESULTS.md")
 
 
 def git_commit() -> str:
-    """Short hash of HEAD, with ``-dirty`` when tracked files have uncommitted changes."""
+    """Short hash of HEAD, with ``-dirty`` when tracked files (other than the results file) have
+    uncommitted changes."""
     try:
         sha = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
         dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
+            # The results file itself changes as rows are added; it does not make a run "dirty".
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--untracked-files=no",
+                "--",
+                ".",
+                ":!docs/RESULTS.md",
+            ],
             capture_output=True,
             text=True,
             check=True,

@@ -51,11 +51,25 @@ def download(name: str, root: Path) -> Path:
         return target
     root.mkdir(parents=True, exist_ok=True)
     zip_path = root / f"{name}.zip"
-    with httpx.stream("GET", BEIR_URL.format(name=name), timeout=120, follow_redirects=True) as r:
-        r.raise_for_status()
-        with zip_path.open("wb") as f:
-            for block in r.iter_bytes(1 << 20):
-                f.write(block)
+    part = zip_path.with_suffix(".zip.part")
+    for attempt in range(1, 4):  # the university server is sometimes slow to answer
+        try:
+            with httpx.stream(
+                "GET", BEIR_URL.format(name=name), timeout=300, follow_redirects=True
+            ) as r:
+                r.raise_for_status()
+                with part.open("wb") as f:
+                    for block in r.iter_bytes(1 << 20):
+                        f.write(block)
+            break
+        except httpx.HTTPError as exc:
+            log.warning(
+                "beir.download_retry", extra={"fields": {"attempt": attempt, "error": str(exc)}}
+            )
+            if attempt == 3:
+                raise
+            time.sleep(10 * attempt)
+    part.replace(zip_path)
     with zipfile.ZipFile(zip_path) as z:
         for member in z.namelist():  # every member must stay inside root
             if member.startswith("/") or ".." in Path(member).parts:
