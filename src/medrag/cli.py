@@ -6,7 +6,7 @@ import resource
 import sys
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -18,6 +18,9 @@ from medrag.ingest.build import build_corpus
 from medrag.ingest.download import DownloadError, PubMedDownloader
 from medrag.llm import LLMError, build_client
 from medrag.logs import configure_logging
+
+if TYPE_CHECKING:
+    from medrag.rag import RAGResult
 
 app = typer.Typer(
     help="MedRAG: answers research questions from PubMed abstracts, with citations. "
@@ -291,6 +294,131 @@ def search(
         fg=typer.colors.BRIGHT_BLACK,
         err=True,
     )
+
+
+DISCLAIMER = "Research summary from published abstracts, not medical advice."
+
+
+def _print_result(result: RAGResult, show_context: bool) -> None:
+    status_colour = {
+        "answered": None,
+        "insufficient_evidence": typer.colors.YELLOW,
+        "personal_advice": typer.colors.YELLOW,
+        "refused_scope": typer.colors.YELLOW,
+        "error": typer.colors.RED,
+    }[result.status]
+    typer.secho(result.answer or "(no answer)", fg=status_colour)
+    if result.abstain_reason:
+        typer.secho(f"Reason: {result.abstain_reason}", fg=typer.colors.BRIGHT_BLACK)
+
+    cited = {c.number for c in result.citations}
+    shown = [p for p in result.passages if show_context or p.number in cited]
+    if shown:
+        typer.echo()
+        typer.secho("Sources" if not show_context else "Passages given to the model", bold=True)
+        for p in shown:
+            mark = "" if p.number in cited or not show_context else "  (not cited)"
+            types = f", {', '.join(p.study_types)}" if p.study_types else ""
+            typer.echo(f" [{p.number}] {p.title}")
+            typer.secho(
+                f"     {p.journal or 'journal unknown'}, {p.year or 'year unknown'}{types}. "
+                f"PMID {p.pmid}  {p.url}  score {p.score:.3f}{mark}",
+                fg=typer.colors.BRIGHT_BLACK,
+            )
+    if result.check is not None and result.status == "answered":
+        typer.echo()
+        if result.check.ok:
+            typer.secho(
+                f"Citations checked: {len(result.citations)} valid, every one matches a passage.",
+                fg=typer.colors.GREEN,
+            )
+    for issue in result.issues:
+        typer.secho(f"Check failed: {issue}", fg=typer.colors.RED)
+
+
+def _print_footer(result: RAGResult, load_s: float) -> None:
+    t = result.timings_ms
+    stages = "  ".join(
+        f"{name} {t[name]:,.0f} ms" for name in ("retrieve", "select", "generate") if name in t
+    )
+    u = result.usage
+    tokens = ""
+    if u:
+        tokens = (
+            f"  tokens {u.get('prompt_tokens', 0):,} in / {u.get('completion_tokens', 0):,} out"
+        )
+        if "reasoning_tokens" in u:
+            tokens += f" ({u['reasoning_tokens']:,} reasoning)"
+    model = result.model or "no model call"
+    cache = "  cache hit" if result.cached else ""
+    typer.secho(
+        f"[{model}  prompt {result.prompt_id}  {stages}  total {t.get('total', 0):,.0f} ms"
+        f"{tokens}{cache}  load {load_s:.1f} s  run {result.run_id}]",
+        fg=typer.colors.BRIGHT_BLACK,
+        err=True,
+    )
+    typer.secho(DISCLAIMER, fg=typer.colors.BRIGHT_BLACK, err=True)
+
+
+@app.command()
+def ask(
+    question: Annotated[str, typer.Argument(help="A research question.")],
+    passages: Annotated[
+        int | None, typer.Option("--passages", min=1, max=20, help="Papers given to the model.")
+    ] = None,
+    prompt: Annotated[
+        str | None, typer.Option(help="Prompt template id, e.g. answer_v2_question_first.")
+    ] = None,
+    provider: Annotated[
+        str | None, typer.Option(help="Override the configured LLM provider, e.g. gemini.")
+    ] = None,
+    year_min: Annotated[int | None, typer.Option(help="Only papers from this year on.")] = None,
+    year_max: Annotated[int | None, typer.Option(help="Only papers up to this year.")] = None,
+    pub_type: Annotated[
+        list[str] | None,
+        typer.Option("--type", help='Publication type, e.g. "Meta-Analysis". Repeatable.'),
+    ] = None,
+    show_context: Annotated[
+        bool, typer.Option(help="List every passage given to the model, not only the cited ones.")
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the trace record as JSON.")
+    ] = False,
+    cache: Annotated[bool, typer.Option(help="Use the LLM disk cache.")] = True,
+    device: Annotated[
+        str | None, typer.Option(help="Query encoder device: cpu, mps or cuda.")
+    ] = None,
+) -> None:
+    """Answer a research question from PubMed abstracts, citing the papers. Not medical advice."""
+    import json
+    from dataclasses import replace
+
+    from medrag.index.retriever import SearchFilter
+    from medrag.rag import RAGConfig, build_pipeline
+
+    settings = load_settings()
+    config = RAGConfig.from_settings(settings)
+    if passages is not None:
+        config = replace(config, max_passages=passages)
+    start = time.perf_counter()
+    try:
+        pipeline = build_pipeline(
+            settings, provider=provider, prompt=prompt, device=device, config=config
+        )
+    except (LLMError, ValueError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    load_s = time.perf_counter() - start
+
+    flt = SearchFilter(year_min, year_max, tuple(pub_type or ()))
+    result = pipeline.answer(question, flt, use_cache=cache)
+    if as_json:
+        typer.echo(json.dumps(result.to_trace(pipeline.config), indent=2, ensure_ascii=False))
+    else:
+        _print_result(result, show_context)
+    _print_footer(result, load_s)
+    if result.status == "error":
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":  # pragma: no cover
