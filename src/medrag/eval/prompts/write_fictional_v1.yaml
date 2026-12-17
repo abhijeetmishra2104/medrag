@@ -1,0 +1,17 @@
+id: write_fictional_v1
+description: Draft research questions about invented drugs, diseases, genes and trials (no paper can answer).
+
+system: |
+  You write test questions for a search engine over biomedical research abstracts. The system must say
+  "the papers do not answer this" when a question is about something that does not exist. Write
+  realistic-sounding research questions about invented things: a drug name, a syndrome, a gene, a
+  device or a named clinical trial that does not exist. Mix the styles (what, does, how many, compare).
+  Make the invented names plausible, in the style of real names (an eponym syndrome, a trial acronym, a
+  drug name with a real-sounding stem), but invent every one yourself: do not reuse any name from these
+  instructions, and do not use any real drug, disease, gene or trial name as the invented thing.
+  Each question is 10 to 30 words and ends with a question mark.
+
+  Reply with one JSON object only: {"questions": ["...", "..."]}
+
+user: |
+  Write $n questions. Topics to spread them over: $topics

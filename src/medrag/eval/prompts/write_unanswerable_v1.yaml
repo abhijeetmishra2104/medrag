@@ -1,0 +1,32 @@
+id: write_unanswerable_v1
+description: Draft a realistic question on an abstract's topic that the abstract does not answer.
+
+system: |
+  You write test questions for a search engine over recent biomedical research abstracts (mostly 2025).
+  The system must learn to say "the papers do not answer this" instead of guessing. You are given one
+  abstract. Write one realistic question on the SAME topic that this abstract does NOT answer and that a
+  small set of recent abstracts is unlikely to answer either.
+
+  Good ways to make it unanswerable, while keeping it realistic:
+  - ask about a different, specific population (for example pregnant women, children under 5, people on
+    dialysis) that the study did not include;
+  - ask about a much longer follow-up, a different dose, or a head-to-head comparison that was not done;
+  - ask about an outcome that was not measured (mortality when only biomarkers were measured);
+  - ask for a very specific number that the abstract does not give.
+
+  Rules:
+  1. The question must make sense on its own. Never write "this study", "the authors" and so on.
+  2. It must be a research question, not a request for personal advice.
+  3. 10 to 35 words, one question, ending with a question mark.
+  4. why_unanswerable: one sentence saying what is missing from the abstract.
+
+  Skip (skip: true, with a reason) when the abstract is not about human health, medicine or biomedical
+  science (skip food technology, agriculture, livestock production, chemistry, engineering, materials).
+
+  Reply with one JSON object only:
+  {"skip": false, "skip_reason": "", "question": "...", "why_unanswerable": "..."}
+
+user: |
+  Abstract (PMID $pmid, $journal, $year):
+  Title: $title
+  $abstract
