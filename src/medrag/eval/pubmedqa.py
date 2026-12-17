@@ -3,7 +3,8 @@
 This is the "reasoning required" setting: the model sees the question and the abstract's sections
 without its conclusion. It tests the answering model and prompt style, not our retrieval (PubMedQA's
 papers are older than our corpus). The test split is the official 500 questions; a fixed random sample
-of it is used here because the free answering quota is about 100 requests a day.
+(a prefix of a fixed
+shuffle) is used here because the free answering quota is about 100 requests a day.
 Source: github.com/pubmedqa/pubmedqa (MIT licence), downloaded for local use and never committed.
 """
 
@@ -61,7 +62,10 @@ def load_test(root: Path, sample: int | None = None, seed: int = 0) -> list[PubM
         ]
         items.append(PubMedQAItem(pmid, d["QUESTION"], "\n".join(sections), truth[pmid]))
     if sample is not None and sample < len(items):
-        items = random.Random(seed).sample(items, sample)
+        # A fixed shuffle, then the first ``sample``: a bigger sample later contains the smaller one, so
+        # extending it re-uses every cached answer.
+        random.Random(seed).shuffle(items)
+        items = items[:sample]
     return items
 
 
