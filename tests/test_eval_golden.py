@@ -199,3 +199,51 @@ def test_apply_screen_rejects_unknown_ids() -> None:
 
     with pytest.raises(ValueError, match="unknown question"):
         apply_screen([_item(1)], [{"id": "q9999", "verdict": "ok"}])
+
+
+def test_second_model_decisions_never_override_a_person(tmp_path: Path) -> None:
+    from medrag.eval.golden import apply_second
+
+    items = [
+        _item(1, key_facts=["a", "b"]),
+        _item(2, review={"status": "approved"}),
+        _item(3),
+    ]
+    counts = apply_second(
+        items,
+        [
+            {"id": "q0001", "decision": "edit", "note": "trim", "key_facts": ["a"]},
+            {"id": "q0002", "decision": "reject", "note": "too broad"},
+            {"id": "q0003", "decision": "reject", "note": "vague"},
+        ],
+    )
+    assert counts == {"edit": 1, "skipped_human": 1, "reject": 1}
+    assert items[0].key_facts == ["a"] and items[0].origin["original_key_facts"] == "a | b"
+    assert items[1].review.second == ""  # the person's approval stands
+    path = tmp_path / "g.jsonl"
+    save_golden(items, path)
+    assert [i.id for i in load_golden(path)] == ["q0001", "q0002"]  # q0003 dropped by the model
+    assert len(load_golden(path, include_rejected=True)) == 3
+
+
+def test_a_person_approving_overrides_a_model_reject(tmp_path: Path) -> None:
+    item = _item(1, review={"status": "approved", "second": "reject"})
+    path = tmp_path / "g.jsonl"
+    save_golden([item], path)
+    assert len(load_golden(path)) == 1
+
+
+def test_replace_item_keeps_other_changes(tmp_path: Path) -> None:
+    from medrag.eval.golden import replace_item
+
+    path = tmp_path / "g.jsonl"
+    save_golden([_item(1), _item(2)], path)
+    stale = load_golden(path)  # e.g. a review session opened earlier
+    fresh = load_golden(path)
+    fresh[1].key_facts = ["changed elsewhere"]
+    save_golden(fresh, path)
+    stale[0].review.status = "approved"
+    replace_item(stale[0], path)
+    now = load_golden(path)
+    assert now[0].review.status == "approved"
+    assert now[1].key_facts == ["changed elsewhere"]

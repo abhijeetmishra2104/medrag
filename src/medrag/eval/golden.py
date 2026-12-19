@@ -59,6 +59,10 @@ class Review:
     """Model screening verdict: ok (no change), edit (changed, original kept in ``origin``),
     flag (needs a human decision) or reject (proposed for removal; a person confirms)."""
     screen_note: str = ""
+    second: Literal["", "approve", "edit", "reject"] = ""
+    """Decision of a second, stronger model on questions the screening sent to review. A person's
+    ``status`` always wins over it; a ``reject`` here drops the question unless a person approved it."""
+    second_note: str = ""
 
 
 @dataclass
@@ -108,8 +112,22 @@ def load_golden(path: Path, *, include_rejected: bool = False) -> list[GoldenIte
     if len(ids) != len(set(ids)):
         raise ValueError(f"{path}: duplicate question ids")
     if not include_rejected:
-        items = [i for i in items if i.review.status != "rejected"]
+        items = [i for i in items if not is_dropped(i)]
     return items
+
+
+def is_dropped(item: GoldenItem) -> bool:
+    """Rejected by a person, or by the second model with no person deciding otherwise."""
+    if item.review.status == "rejected":
+        return True
+    return item.review.status == "unreviewed" and item.review.second == "reject"
+
+
+def replace_item(item: GoldenItem, path: Path) -> None:
+    """Save one question back into the file, re-reading it first so other changes are kept."""
+    items = load_golden(path, include_rejected=True)
+    items = [item if i.id == item.id else i for i in items]
+    save_golden(items, path)
 
 
 def save_golden(items: Iterable[GoldenItem], path: Path) -> None:
@@ -288,4 +306,47 @@ def apply_screen(items: list[GoldenItem], verdicts: Iterable[dict]) -> dict[str,
         item.review.screen = verdict
         item.review.screen_note = v.get("note", "")
         counts[verdict] += 1
+    return dict(counts)
+
+
+def apply_second(items: list[GoldenItem], decisions: Iterable[dict]) -> dict[str, int]:
+    """Record a second model's final decisions (approve / edit / reject), in place.
+
+    Questions a person has already reviewed are left alone (counted as ``skipped_human``).
+    """
+    by_id = {i.id: i for i in items}
+    counts: dict[str, int] = defaultdict(int)
+    for d in decisions:
+        item = by_id.get(d["id"])
+        if item is None:
+            raise ValueError(f"second-review decision for unknown question {d['id']!r}")
+        decision = d["decision"]
+        if decision not in ("approve", "edit", "reject"):
+            raise ValueError(f"{d['id']}: unknown decision {decision!r}")
+        if item.review.status != "unreviewed":
+            counts["skipped_human"] += 1
+            continue
+        if decision == "edit":
+            changed = False
+            for name in ("question", "gold_answer", "key_facts"):
+                if name in d and d[name] != getattr(item, name):
+                    new = d[name]
+                    if name == "key_facts" and (
+                        not isinstance(new, list) or not all(isinstance(f, str) and f for f in new)
+                    ):
+                        raise ValueError(
+                            f"{d['id']}: key_facts must be a list of non-empty strings"
+                        )
+                    original = getattr(item, name)
+                    item.origin.setdefault(
+                        f"original_{name}",
+                        " | ".join(original) if isinstance(original, list) else original,
+                    )
+                    setattr(item, name, new)
+                    changed = True
+            if not changed:
+                decision = "approve"
+        item.review.second = decision
+        item.review.second_note = d.get("note", "")
+        counts[decision] += 1
     return dict(counts)

@@ -133,6 +133,7 @@ def evaluate_question(
         "question": item.question,
         "review": item.review.status,
         "screen": item.review.screen,
+        "second": item.review.second,
     }
     # 1. retrieval, scored at the paper level
     t0 = time.perf_counter()

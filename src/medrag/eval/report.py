@@ -105,8 +105,15 @@ def summarize(records: Sequence[Record]) -> dict[str, Any]:
     summary["failures"] = dict(Counter(f for r in records if (f := failure(r))))
     summary["question_checks"] = {
         "human_reviewed": sum(1 for r in records if r.get("review", "unreviewed") != "unreviewed"),
+        "second_model": sum(
+            1 for r in records if r.get("review", "unreviewed") == "unreviewed" and r.get("second")
+        ),
         "screened_only": sum(
-            1 for r in records if r.get("review", "unreviewed") == "unreviewed" and r.get("screen")
+            1
+            for r in records
+            if r.get("review", "unreviewed") == "unreviewed"
+            and r.get("screen")
+            and not r.get("second")
         ),
         "unchecked": sum(
             1
@@ -199,6 +206,7 @@ def _checks(summary: dict[str, Any]) -> str:
     c = summary.get("question_checks", {})
     return (
         f"Question checks: {c.get('human_reviewed', 0)} reviewed by a person, "
+        f"{c.get('second_model', 0)} decided by a second model after screening, "
         f"{c.get('screened_only', 0)} screened by a model only, {c.get('unchecked', 0)} not checked."
     )
 

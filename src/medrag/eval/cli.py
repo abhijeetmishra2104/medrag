@@ -253,7 +253,7 @@ def review(
     from datetime import date
 
     from medrag.eval.draft import fetch_docs
-    from medrag.eval.golden import NEEDS_HUMAN, load_golden, load_qrels, save_golden
+    from medrag.eval.golden import NEEDS_HUMAN, load_golden, load_qrels, replace_item
 
     items = load_golden(golden, include_rejected=True)
     grades = load_qrels(qrels)
@@ -263,7 +263,7 @@ def review(
         if (again or i.review.status == "unreviewed")
         and (only is None or i.qtype == only)
         and (split is None or i.split == split)
-        and (not flagged or i.review.screen in NEEDS_HUMAN)
+        and (not flagged or (i.review.screen in NEEDS_HUMAN and not i.review.second))
     ]
     # Proposed rejections first, then flags, then edits: the decisions that matter most come early.
     order = {"reject": 0, "flag": 1, "edit": 2}
@@ -296,6 +296,11 @@ def review(
             colour = typer.colors.RED if item.review.screen == "reject" else typer.colors.MAGENTA
             typer.secho(
                 f"  screening: {item.review.screen.upper()}  {item.review.screen_note}", fg=colour
+            )
+        if item.review.second:
+            typer.secho(
+                f"  second model: {item.review.second.upper()}  {item.review.second_note}",
+                fg=typer.colors.MAGENTA,
             )
         if "original_question" in item.origin and item.origin["original_question"] != item.question:
             typer.echo(f"  (question before screening: {item.origin['original_question']})")
@@ -346,7 +351,8 @@ def review(
             item.key_facts = [f.strip() for f in facts.split("|") if f.strip()]
             item.review.status = "edited"
         item.review.reviewed_at = date.today().isoformat()
-        save_golden(items, golden)
+        replace_item(item, golden)
+    items = load_golden(golden, include_rejected=True)
     counts = {
         s: sum(i.review.status == s for i in items)
         for s in ("unreviewed", "approved", "edited", "rejected")
