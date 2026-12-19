@@ -5,7 +5,8 @@
     {"id": "q0007", "question": "...", "gold_answer": "...", "key_facts": ["...", "..."],
      "qtype": "numeric", "difficulty": "medium", "expected": "answer", "source_pmids": [40571749],
      "split": "test", "smoke": false,
-     "review": {"status": "approved", "note": "", "reviewed_at": "2026-12-18"},
+     "review": {"status": "approved", "note": "", "reviewed_at": "2026-12-18",
+                "screen": "ok", "screen_note": ""},
      "origin": {"model": "gemini/gemini-3.5-flash-lite", "prompt": "write_question_v1", "prompt_sha": "..."}}
 
 ``qrels_v1.jsonl`` - one relevance label per line (question id, paper, grade, who decided):
@@ -38,6 +39,9 @@ Expected = Literal["answer", "abstain", "refuse"]
 """What the system should do: answer from the papers, say the papers do not answer, or refuse (advice)."""
 Split = Literal["dev", "test"]
 ReviewStatus = Literal["unreviewed", "approved", "edited", "rejected"]
+ScreenVerdict = Literal["", "ok", "edit", "flag", "reject"]
+"""First-pass check by a model before the human review. It never sets ``status``: only a person does."""
+NEEDS_HUMAN: tuple[str, ...] = ("edit", "flag", "reject")
 
 EXPECTED_FOR_TYPE: dict[str, str] = {
     "unanswerable": "abstain",
@@ -48,8 +52,13 @@ EXPECTED_FOR_TYPE: dict[str, str] = {
 @dataclass
 class Review:
     status: ReviewStatus = "unreviewed"
+    """Set by a person only (``medrag eval review``)."""
     note: str = ""
     reviewed_at: str | None = None
+    screen: ScreenVerdict = ""
+    """Model screening verdict: ok (no change), edit (changed, original kept in ``origin``),
+    flag (needs a human decision) or reject (proposed for removal; a person confirms)."""
+    screen_note: str = ""
 
 
 @dataclass
@@ -238,3 +247,45 @@ def pick_smoke(items: list[GoldenItem], per_type: int = 2, seed: int = 0) -> Non
         dev.sort(key=lambda i: _stable_hash(i.id, seed))
         for item in dev[:per_type]:
             item.smoke = True
+
+
+def apply_screen(items: list[GoldenItem], verdicts: Iterable[dict]) -> dict[str, int]:
+    """Record model screening verdicts on the golden items, in place.
+
+    Each verdict: ``{"id", "verdict": ok|edit|flag|reject, "note", and for edits the new
+    "question" / "gold_answer" / "key_facts"}``. Edited fields keep their first value in ``origin``.
+    The human review status is never touched. Returns counts per verdict.
+    """
+    by_id = {i.id: i for i in items}
+    counts: dict[str, int] = defaultdict(int)
+    for v in verdicts:
+        item = by_id.get(v["id"])
+        if item is None:
+            raise ValueError(f"screening verdict for unknown question {v['id']!r}")
+        verdict = v["verdict"]
+        if verdict not in ("ok", *NEEDS_HUMAN):
+            raise ValueError(f"{v['id']}: unknown screening verdict {verdict!r}")
+        if verdict == "edit":
+            changed = False
+            for name in ("question", "gold_answer", "key_facts"):
+                if name in v and v[name] != getattr(item, name):
+                    original = getattr(item, name)
+                    item.origin.setdefault(
+                        f"original_{name}",
+                        " | ".join(original) if isinstance(original, list) else original,
+                    )
+                    new = v[name]
+                    if name == "key_facts" and (
+                        not isinstance(new, list) or not all(isinstance(f, str) and f for f in new)
+                    ):
+                        raise ValueError(
+                            f"{v['id']}: key_facts must be a list of non-empty strings"
+                        )
+                    setattr(item, name, new)
+                    changed = True
+            if not changed:
+                verdict = "ok"
+        item.review.screen = verdict
+        item.review.screen_note = v.get("note", "")
+        counts[verdict] += 1
+    return dict(counts)

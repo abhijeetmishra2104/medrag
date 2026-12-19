@@ -155,3 +155,47 @@ def test_splits_keep_shared_papers_together_and_follow_the_share() -> None:
     smoke = [i for i in items if i.smoke]
     assert all(i.split == "dev" for i in smoke)
     assert sum(i.qtype == "numeric" for i in smoke) == 2
+
+
+def test_screen_fields_round_trip_and_do_not_set_status(tmp_path: Path) -> None:
+    item = _item(1, review={"screen": "flag", "screen_note": "too broad"})
+    path = tmp_path / "g.jsonl"
+    save_golden([item], path)
+    loaded = load_golden(path)[0]
+    assert loaded.review.screen == "flag"
+    assert loaded.review.screen_note == "too broad"
+    assert loaded.review.status == "unreviewed"
+
+
+def test_old_review_records_still_load(tmp_path: Path) -> None:
+    item = _item(1, review={"status": "approved", "note": "", "reviewed_at": "2026-12-18"})
+    path = tmp_path / "g.jsonl"
+    save_golden([item], path)
+    assert load_golden(path)[0].review.screen == ""
+
+
+def test_apply_screen_keeps_originals_and_never_sets_status() -> None:
+    from medrag.eval.golden import apply_screen
+
+    items = [_item(1, key_facts=["drug A", "lowered TNF-a"]), _item(2), _item(3)]
+    counts = apply_screen(
+        items,
+        [
+            {"id": "q0001", "verdict": "edit", "note": "trim", "key_facts": ["drug A"]},
+            {"id": "q0002", "verdict": "reject", "note": "not answerable"},
+            {"id": "q0003", "verdict": "edit", "note": "same", "gold_answer": "Answer."},
+        ],
+    )
+    assert counts == {"edit": 1, "reject": 1, "ok": 1}
+    assert items[0].key_facts == ["drug A"]
+    assert items[0].origin["original_key_facts"] == "drug A | lowered TNF-a"
+    assert items[1].review.screen == "reject"
+    assert items[2].review.screen == "ok"  # an "edit" that changed nothing
+    assert all(i.review.status == "unreviewed" for i in items)
+
+
+def test_apply_screen_rejects_unknown_ids() -> None:
+    from medrag.eval.golden import apply_screen
+
+    with pytest.raises(ValueError, match="unknown question"):
+        apply_screen([_item(1)], [{"id": "q9999", "verdict": "ok"}])
