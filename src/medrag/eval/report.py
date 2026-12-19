@@ -103,6 +103,17 @@ def summarize(records: Sequence[Record]) -> dict[str, Any]:
     summary["judge_errors"] = sum(1 for r in records if r.get("judge_error"))
     summary["by_type"] = by_type(records)
     summary["failures"] = dict(Counter(f for r in records if (f := failure(r))))
+    summary["question_checks"] = {
+        "human_reviewed": sum(1 for r in records if r.get("review", "unreviewed") != "unreviewed"),
+        "screened_only": sum(
+            1 for r in records if r.get("review", "unreviewed") == "unreviewed" and r.get("screen")
+        ),
+        "unchecked": sum(
+            1
+            for r in records
+            if r.get("review", "unreviewed") == "unreviewed" and not r.get("screen")
+        ),
+    }
     return summary
 
 
@@ -184,6 +195,14 @@ def _ci(summary: dict[str, Any], key: str) -> str:
     return f"{m['mean']:.3f} [{m['low']:.3f}, {m['high']:.3f}]"
 
 
+def _checks(summary: dict[str, Any]) -> str:
+    c = summary.get("question_checks", {})
+    return (
+        f"Question checks: {c.get('human_reviewed', 0)} reviewed by a person, "
+        f"{c.get('screened_only', 0)} screened by a model only, {c.get('unchecked', 0)} not checked."
+    )
+
+
 def markdown(summary: dict[str, Any], records: Sequence[Record], meta: dict[str, Any]) -> str:
     lines = [
         f"# Evaluation run: {meta['name']} ({meta['split']}{', smoke' if meta.get('smoke') else ''})",
@@ -191,6 +210,8 @@ def markdown(summary: dict[str, Any], records: Sequence[Record], meta: dict[str,
         f"Commit `{meta['commit']}`, started {meta['started']} UTC. Answer model "
         f"`{meta['answer_model']}`, prompt `{meta['prompt']}`, judge `{meta['judge']}`. "
         f"Golden set `{meta['golden']}` ({meta['golden_sha']}), {summary['questions']} questions.",
+        "",
+        _checks(summary),
         "",
         "## Metrics (mean [95% bootstrap interval], n = questions the metric applies to)",
         "",

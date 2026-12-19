@@ -243,20 +243,31 @@ def review(
     corpus: Path = Path("data/corpus"),
     again: Annotated[bool, typer.Option(help="Also show questions reviewed before.")] = False,
     only: Annotated[str | None, typer.Option(help="Only this question type.")] = None,
+    flagged: Annotated[
+        bool,
+        typer.Option(help="Only questions the screening changed, flagged or proposed to reject."),
+    ] = False,
+    split: Annotated[str | None, typer.Option(help="Only this split (dev or test).")] = None,
 ) -> None:
     """Review the golden questions one by one: approve, edit, reject or skip. Saved after each one."""
     from datetime import date
 
     from medrag.eval.draft import fetch_docs
-    from medrag.eval.golden import load_golden, load_qrels, save_golden
+    from medrag.eval.golden import NEEDS_HUMAN, load_golden, load_qrels, save_golden
 
     items = load_golden(golden, include_rejected=True)
     grades = load_qrels(qrels)
     todo = [
         i
         for i in items
-        if (again or i.review.status == "unreviewed") and (only is None or i.qtype == only)
+        if (again or i.review.status == "unreviewed")
+        and (only is None or i.qtype == only)
+        and (split is None or i.split == split)
+        and (not flagged or i.review.screen in NEEDS_HUMAN)
     ]
+    # Proposed rejections first, then flags, then edits: the decisions that matter most come early.
+    order = {"reject": 0, "flag": 1, "edit": 2}
+    todo.sort(key=lambda i: order.get(i.review.screen, 3))
     if not todo:
         typer.echo("Nothing to review.")
         return
@@ -281,6 +292,15 @@ def review(
         )
         if item.review.note:
             typer.secho(f"  note: {item.review.note}", fg=typer.colors.YELLOW)
+        if item.review.screen:
+            colour = typer.colors.RED if item.review.screen == "reject" else typer.colors.MAGENTA
+            typer.secho(
+                f"  screening: {item.review.screen.upper()}  {item.review.screen_note}", fg=colour
+            )
+        if "original_question" in item.origin and item.origin["original_question"] != item.question:
+            typer.echo(f"  (question before screening: {item.origin['original_question']})")
+        if "original_key_facts" in item.origin:
+            typer.echo(f"  (key facts before screening: {item.origin['original_key_facts']})")
         typer.secho(f"  Q: {item.question}", fg=typer.colors.CYAN)
         typer.echo(f"  Gold answer:\n{_wrap(item.gold_answer)}")
         for fact in item.key_facts:
