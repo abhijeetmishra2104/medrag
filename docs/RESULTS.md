@@ -37,6 +37,7 @@ counts as wrong.
 
 | ID | Date | Model | Setting | Questions | Accuracy | Macro-F1 | Unreadable replies | Commit | Command |
 |----|------|-------|---------|-----------|----------|----------|--------------------|--------|---------|
+| P1 | 2026-12-20 | groq/openai/gpt-oss-120b | reasoning required, prompt pubmedqa_v1, temperature 0 | 100 of 500 (seed 0) | 0.630 [0.530, 0.720] | 0.598 | 0 | ebec6da | `uv run medrag eval pubmedqa` |
 
 ## Judge agreement with hand labels
 
