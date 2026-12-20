@@ -90,8 +90,9 @@ def main(
     typer.echo(f"  failures: {summary['failures']}")
     if not result.complete:
         typer.secho(
-            "incomplete: some questions were not answered (daily quota?). Run the same command "
-            "again later; cached answers cost nothing.",
+            "incomplete: some questions were not answered (daily quota?) or some judge calls "
+            f"failed ({summary['judge_errors']}). Run the same command again later; cached "
+            "answers and judgements cost nothing.",
             fg=typer.colors.YELLOW,
         )
     should_record = record if record is not None else (result.complete and not smoke and not limit)

@@ -11,7 +11,8 @@ For each question:
 Everything is written to a run folder as it happens (``results.jsonl``), so a stopped run can simply be
 started again: cached model and judge calls cost nothing the second time. When the answering model's
 daily quota runs out, the remaining questions are scored on retrieval only and the run is marked
-incomplete; an incomplete run is not recorded in ``docs/RESULTS.md`` unless asked.
+incomplete; so is a run where any judge call failed. An incomplete run is not recorded in
+``docs/RESULTS.md`` unless asked.
 """
 
 from __future__ import annotations
@@ -303,5 +304,9 @@ def run(
             out.flush()
             if n % 10 == 0 or n == len(items):
                 progress(f"  {n}/{len(items)} questions ({time.perf_counter() - start:.0f} s)")
+    # A run is complete only if every question was answered and, when judging, every judgement worked:
+    # metrics computed on a judged subset are biased towards whatever the judge managed to grade.
     complete = not generate or all(r.get("generation") == "done" for r in records)
+    if generate and judge is not None:
+        complete = complete and not any(r.get("judge_error") for r in records)
     return RunResult(run_dir, records, complete, quota_hit)

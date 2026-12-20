@@ -205,3 +205,20 @@ def test_compare_pairs_runs_by_question() -> None:
     assert out["recall@10"]["n"] == 30 and out["recall@10"]["diff"] == 1.0
     assert out["recall@10"]["p"] < 0.001 and out["recall@10"]["wins"] == 30
     assert "ndcg@10" not in out  # no values in either run
+
+
+def test_a_failed_judge_call_makes_the_run_incomplete(tmp_path: Path) -> None:
+    cfg = _golden(tmp_path)
+    pipeline = _pipeline(
+        [
+            "Metformin lowered colorectal cancer risk [1].",
+            "INSUFFICIENT_EVIDENCE: nothing on drug X",
+            "INSUFFICIENT_EVIDENCE: no such trial",
+        ]
+    )
+    judge = Judge(LLMClient(FakeProvider(["not json"] * 10, name="brokenjudge")))
+    result = run(
+        cfg, pipeline=pipeline, judge=judge, run_dir=tmp_path / "run", progress=lambda _: None
+    )
+    assert any(r.get("judge_error") for r in result.records)
+    assert not result.complete and not result.quota_hit
