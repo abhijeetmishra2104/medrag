@@ -55,6 +55,18 @@ wheels = [
 ]
 
 [[package]]
+name = "bm25s"
+version = "0.3.17"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/79/17/f45d217ef2c4cfdf506f1539d1c34a4a3fca9168eae6853848c1c930bb37/bm25s-0.3.17.tar.gz", hash = "sha256:4e61928bb899c09afde9cf5861eb3f1e87129ed98859a6fad9c020554ebfa41c", size = 82727, upload-time = "2026-11-27T19:56:33.23Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d4/ae/bc9ed5a748742f666dbe9e61d4bb0e2a6d85ee0e916220ed4f1857012eda/bm25s-0.3.17-py3-none-any.whl", hash = "sha256:ba1885e98bf6570f0f5b424661d0572171cfa8b36221d246996672e201d369af", size = 76467, upload-time = "2026-11-27T19:56:31.884Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -633,12 +645,14 @@ name = "medrag"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "bm25s" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "psutil" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
+    { name = "pystemmer" },
     { name = "pyyaml" },
     { name = "qdrant-client" },
     { name = "sentence-transformers" },
@@ -656,12 +670,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bm25s", specifier = ">=0.3.17" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "psutil", specifier = ">=6.0" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pydantic-settings", specifier = ">=2.4" },
+    { name = "pystemmer", specifier = ">=3.2.1" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "qdrant-client", specifier = ">=1.20.1" },
     { name = "sentence-transformers", specifier = ">=6.3.0" },
@@ -1042,6 +1058,23 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da6b31b0021b0f37d329e202d4169aeb164493778f25b/pygments-2.21.0.tar.gz", hash = "sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c", size = 5005329, upload-time = "2026-08-17T08:02:48.824Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", hash = "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", size = 1250147, upload-time = "2026-08-17T08:02:44.912Z" },
+]
+
+[[package]]
+name = "pystemmer"
+version = "3.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/5b/e5d411fdd0896110efa58409da802617185e4ed32ba0a458ffeffd44612f/pystemmer-3.2.1.tar.gz", hash = "sha256:62a3da76f225fc7aeb84d038c3764570dbf88fb5baf030fca41af76e91b15aba", size = 561967, upload-time = "2026-12-09T05:45:33.577Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/41/14/8692913b3eb47630080d17dffafb4c2d72400baee6790dd3b4eaf2b7506a/pystemmer-3.2.1-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:69b52d2630495d84994c333417fb98b9747ceff59478033e29642dc1191524c0", size = 149223, upload-time = "2026-12-09T05:43:57.81Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/ba/7c97e6552256f5b124de27f652eaf42f309a799dee9589b590752ceae1bf/pystemmer-3.2.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:f1a841c5bbc0ac9ff2522c74f2771c6931222d24f2775ed7f4447f58fa5cb4d5", size = 152430, upload-time = "2026-12-09T05:43:46.885Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/33/fc529ae9232ddf5d9cf71e06d2090ec42d6aab80e029e380cd18f686087b/pystemmer-3.2.1-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl", hash = "sha256:68b6eac1122785b3e5f8ef6dd417f604202e884b7986af9a4b2289a0fa33ef39", size = 552829, upload-time = "2026-12-09T05:44:38.433Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/a2/55f15a7d6c5734ab1125bf5ae3550a4fefb04547cafe09c8066f5e17531c/pystemmer-3.2.1-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:ca4393fb2d0218d0c4eecd80282be0e15f69a1885b75d15c9476e9bfdd3c3bcf", size = 561663, upload-time = "2026-12-09T05:44:13.043Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/57/dae6d48e11472caadc28e81593878d522ae36b4604264d470b482bb59afd/pystemmer-3.2.1-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:ebe255c5a4cefad1316a6d22b12ed07cf04c35f8d1185f932461b6cad1ed42fb", size = 555406, upload-time = "2026-12-09T05:44:14.316Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/4b/0bdbf32f4c397d112f1cc47be324e3d005d1994e2aaa6f162a190a2bcd6c/pystemmer-3.2.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:a604987f23c723a4f6bea5fccb693cf11f9205a4f64d44e4f23e6472be7bb5a4", size = 552920, upload-time = "2026-12-09T05:44:39.799Z" },
+    { url = "https://files.pythonhosted.org/packages/94/b5/f8e2a17427c7e88f7316f45d1c067ef329629490fbb8f280f712b91e7557/pystemmer-3.2.1-cp312-cp312-win32.whl", hash = "sha256:4a0df65b6e50da53fdf2efac2da8dfc95992841405961dec516e345539a9838d", size = 130750, upload-time = "2026-12-09T05:45:17.139Z" },
+    { url = "https://files.pythonhosted.org/packages/90/f4/0787c60892bfbd56f03f54c6d51476d93649079db8813726c32dde4c1076/pystemmer-3.2.1-cp312-cp312-win_amd64.whl", hash = "sha256:8bd4b86716d2d2febfccd5bdd598d3f83a069e70bfea72a6469af1507b80aca2", size = 181023, upload-time = "2026-12-09T05:45:18.218Z" },
+    { url = "https://files.pythonhosted.org/packages/99/3f/24181d30b0f63143bfe44643f9d3bb833c766336c2dedaa776dac8ead65a/pystemmer-3.2.1-cp312-cp312-win_arm64.whl", hash = "sha256:ea4b40356e769c6915e8208c6159e5eb6073426738208f6c65b6588192e667e4", size = 183857, upload-time = "2026-12-09T05:45:04.305Z" },
 ]
 
 [[package]]
