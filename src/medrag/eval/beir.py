@@ -137,27 +137,52 @@ def doc_vectors(
     return vecs
 
 
-def evaluate(
-    data: BeirData, encoder: Encoder, doc_vecs: np.ndarray, depth: int = 100
-) -> dict[str, float]:
-    """Exact (brute-force) dense search for every query, then the mean of each metric."""
-    qids = list(data.queries)
-    start = time.perf_counter()
-    q_vecs = encoder.encode_queries([data.queries[q] for q in qids])
-    scores = q_vecs @ doc_vecs.T
-    top = np.argsort(-scores, axis=1)[:, :depth]
+def score_rankings(data: BeirData, ranked: dict[str, list[int]]) -> dict[str, float]:
+    """Mean metrics over queries with at least one relevant document. ``ranked``: doc indexes per query."""
     per: dict[str, list[float]] = {"ndcg@10": [], "recall@10": [], "recall@100": [], "mrr@10": []}
-    for row, qid in zip(top, qids, strict=True):
-        ranked = [data.doc_ids[i] for i in row]
+    for qid, rows in ranked.items():
         grades = data.qrels[qid]
         if not any(g > 0 for g in grades.values()):
             continue
-        per["ndcg@10"].append(ndcg_at_k(ranked, grades, 10))
-        per["recall@10"].append(recall_at_k(ranked, grades, 10))
-        per["recall@100"].append(recall_at_k(ranked, grades, 100))
-        per["mrr@10"].append(mrr_at_k(ranked, grades, 10))
+        docs = [data.doc_ids[i] for i in rows]
+        per["ndcg@10"].append(ndcg_at_k(docs, grades, 10))
+        per["recall@10"].append(recall_at_k(docs, grades, 10))
+        per["recall@100"].append(recall_at_k(docs, grades, 100))
+        per["mrr@10"].append(mrr_at_k(docs, grades, 10))
     out = {k: mean(v) for k, v in per.items()}
     out["queries"] = float(len(per["ndcg@10"]))
     out["docs"] = float(len(data.doc_ids))
+    return out
+
+
+def dense_hits(
+    data: BeirData, encoder: Encoder, doc_vecs: np.ndarray, depth: int = 100
+) -> dict[str, list[tuple[int, float]]]:
+    """Exact (brute-force) dense search: (doc index, cosine) pairs per query, best first."""
+    qids = list(data.queries)
+    q_vecs = encoder.encode_queries([data.queries[q] for q in qids])
+    out: dict[str, list[tuple[int, float]]] = {}
+    for start in range(0, len(qids), 256):  # bounded memory on big corpora
+        scores = q_vecs[start : start + 256] @ doc_vecs.T
+        top = np.argsort(-scores, axis=1)[:, :depth]
+        for r, qid in enumerate(qids[start : start + 256]):
+            out[qid] = [(int(i), float(scores[r, i])) for i in top[r]]
+    return out
+
+
+def bm25_hits(
+    data: BeirData, index, params, depth: int = 100
+) -> dict[str, list[tuple[int, float]]]:
+    """BM25 search over an index whose ``point_ids`` are the document positions."""
+    return {qid: index.top(q, depth, params) for qid, q in data.queries.items()}
+
+
+def evaluate(
+    data: BeirData, encoder: Encoder, doc_vecs: np.ndarray, depth: int = 100
+) -> dict[str, float]:
+    """Exact dense search for every query, then the mean of each metric."""
+    start = time.perf_counter()
+    hits = dense_hits(data, encoder, doc_vecs, depth)
+    out = score_rankings(data, {q: [i for i, _ in h] for q, h in hits.items()})
     out["query_s"] = time.perf_counter() - start
     return out

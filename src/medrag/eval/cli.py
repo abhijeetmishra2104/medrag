@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -112,37 +113,85 @@ def beir(
     device: Annotated[str | None, typer.Option(help="cpu | mps | cuda for encoding.")] = None,
     batch_size: int = 32,
     record: Annotated[bool, typer.Option(help="Append rows to docs/RESULTS.md.")] = True,
+    retriever: Annotated[
+        list[str] | None,
+        typer.Option(help="dense, bm25, rrf, weighted (repeatable; default dense)."),
+    ] = None,
 ) -> None:
-    """Dense retrieval on BEIR benchmarks with the configured embedding model (exact search)."""
+    """Retrieval on BEIR benchmarks: dense (exact search), BM25 and hybrid, with the configured settings.
+
+    BM25 and fusion settings come from ``retrieval`` in the config (chosen on our own dev split, never
+    tuned on BEIR)."""
     from medrag.eval import beir as b
     from medrag.eval.results import append_row, fmt, git_commit
     from medrag.index.embed import Embedder, model_slug
+    from medrag.index.hybrid import rrf, weighted
+    from medrag.index.sparse import BM25Index, BM25Params, Doc
 
     settings = load_settings()
     s = settings.index
+    sp, hy = settings.retrieval.sparse, settings.retrieval.hybrid
+    kinds = retriever or ["dense"]
+    unknown = set(kinds) - {"dense", "bm25", "rrf", "weighted"}
+    if unknown:
+        raise typer.BadParameter(f"unknown retriever(s) {sorted(unknown)}")
     encoder = Embedder(s.embed_model, device or s.device, s.query_prefix, s.max_tokens)
+    labels = {
+        "dense": f"{s.embed_model} (dense, exact)",
+        "bm25": f"BM25 {sp.variant} (k1 {sp.k1}, b {sp.b})",
+        "rrf": f"hybrid RRF c={hy.rrf_c:g}, depth {hy.dense_depth}/{hy.sparse_depth} "
+        f"(bge-base + BM25 {sp.variant} k1 {sp.k1} b {sp.b})",
+        "weighted": f"hybrid weighted alpha={hy.alpha:g}, depth {hy.dense_depth}/{hy.sparse_depth} "
+        f"(bge-base + BM25 {sp.variant} k1 {sp.k1} b {sp.b})",
+    }
     for name in datasets:
         if name not in b.DATASETS:
             raise typer.BadParameter(f"unknown dataset {name!r}; choose from {b.DATASETS}")
         folder = b.download(name, root)
         data = b.load(folder)
-        cache = root / "vectors" / model_slug(s.embed_model) / f"{name}.npy"
         typer.echo(f"{name}: {len(data.doc_ids):,} documents, {len(data.queries)} test queries")
-        vecs = b.doc_vectors(data, encoder, cache, batch_size)
-        scores = b.evaluate(data, encoder, vecs)
-        out = Path("artifacts/eval/beir") / model_slug(s.embed_model) / f"{name}.json"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(scores, indent=2))
-        typer.echo(
-            f"  nDCG@10 {scores['ndcg@10']:.4f}  recall@10 {scores['recall@10']:.4f}  "
-            f"recall@100 {scores['recall@100']:.4f}  MRR@10 {scores['mrr@10']:.4f}"
-        )
-        if record:
+        need_dense = bool({"dense", "rrf", "weighted"} & set(kinds))
+        need_bm25 = bool({"bm25", "rrf", "weighted"} & set(kinds))
+        depth = max(100, hy.dense_depth, hy.sparse_depth)
+        dense = sparse = None
+        if need_dense:
+            cache = root / "vectors" / model_slug(s.embed_model) / f"{name}.npy"
+            vecs = b.doc_vectors(data, encoder, cache, batch_size)
+            dense = b.dense_hits(data, encoder, vecs, depth)
+        if need_bm25:
+            t0 = time.perf_counter()
+            index = BM25Index.build((Doc(i, t) for i, t in enumerate(data.doc_texts)), sp.variant)
+            typer.echo(
+                f"  BM25 index: {len(index.vocab):,} terms, {time.perf_counter() - t0:.1f} s"
+            )
+            sparse = b.bm25_hits(data, index, BM25Params(sp.k1, sp.b), depth)
+        for kind in kinds:
+            if kind == "dense":
+                ranked = {q: [i for i, _ in h] for q, h in dense.items()}  # type: ignore[union-attr]
+            elif kind == "bm25":
+                ranked = {q: [i for i, _ in h] for q, h in sparse.items()}  # type: ignore[union-attr]
+            else:
+                ranked = {}
+                for q in data.queries:
+                    d = dense[q][: hy.dense_depth]  # type: ignore[index]
+                    sh = sparse[q][: hy.sparse_depth]  # type: ignore[index]
+                    fused = rrf([d, sh], hy.rrf_c) if kind == "rrf" else weighted(d, sh, hy.alpha)
+                    ranked[q] = [i for i, _ in fused]
+            scores = b.score_rankings(data, ranked)
+            out = Path("artifacts/eval/beir") / model_slug(s.embed_model) / f"{name}_{kind}.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps({"label": labels[kind], **scores}, indent=2))
+            typer.echo(
+                f"  {kind:8s} nDCG@10 {scores['ndcg@10']:.4f}  recall@10 {scores['recall@10']:.4f}  "
+                f"recall@100 {scores['recall@100']:.4f}  MRR@10 {scores['mrr@10']:.4f}"
+            )
+            if not record:
+                continue
             row = append_row(
                 "Public benchmarks (retriever only)",
                 "B",
                 [
-                    f"{s.embed_model} (dense, exact)",
+                    labels[kind],
                     name,
                     str(int(scores["queries"])),
                     f"{int(scores['docs']):,}",
