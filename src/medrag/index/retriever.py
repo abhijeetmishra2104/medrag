@@ -114,6 +114,14 @@ class DenseRetriever:
         vector = self.encoder.encode_queries([query])[0]
         return self.search_vector(vector, k, filters)
 
+    def search_ids(
+        self, query: str, k: int = 10, filters: SearchFilter | None = None
+    ) -> list[tuple[int, float]]:
+        """(point id, score) pairs only: no payload, for fusion."""
+        vector = self.encoder.encode_queries([query])[0]
+        hits = self.search_vector(vector, k, filters, with_payload=False)
+        return [(int(h.chunk_id), h.score) for h in hits]
+
     def search_vector(
         self,
         vector: np.ndarray,

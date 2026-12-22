@@ -178,6 +178,32 @@ class IndexSettings(BaseModel):
     rescore: bool = True
 
 
+class SparseSettings(BaseModel):
+    """BM25 keyword search. Changing ``variant`` needs ``medrag bm25-index``; ``k1`` and ``b`` do not."""
+
+    index_dir: Path = Path("data/bm25")
+    """One sub-folder per tokenizer variant."""
+    variant: Literal["plain", "stem", "bio_nostem", "bio"] = "bio"
+    k1: float = Field(default=1.2, ge=0)
+    b: float = Field(default=0.75, ge=0, le=1)
+
+
+class HybridSettings(BaseModel):
+    method: Literal["rrf", "weighted"] = "rrf"
+    dense_depth: int = Field(default=100, gt=0)
+    sparse_depth: int = Field(default=100, gt=0)
+    rrf_c: float = Field(default=60.0, gt=0)
+    alpha: float = Field(default=0.5, ge=0, le=1)
+
+
+class RetrievalSettings(BaseModel):
+    """Which search the answer pipeline uses: ``dense``, ``bm25`` or ``hybrid`` (both, fused)."""
+
+    kind: Literal["dense", "bm25", "hybrid"] = "dense"
+    sparse: SparseSettings = Field(default_factory=SparseSettings)
+    hybrid: HybridSettings = Field(default_factory=HybridSettings)
+
+
 PassageOrder = Literal["score", "edges"]
 
 
@@ -219,6 +245,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     index: IndexSettings = Field(default_factory=IndexSettings)
+    retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     rag: RAGSettings = Field(default_factory=RAGSettings)
 
     # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.

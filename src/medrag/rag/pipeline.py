@@ -318,13 +318,13 @@ def build_pipeline(
     device: str | None = None,
     config: RAGConfig | None = None,
 ) -> RAGPipeline:
-    """The configured pipeline: dense retriever, ``LLMClient``, prompt template and trace file."""
-    from medrag.index.retriever import build_dense_retriever
+    """The configured pipeline: retriever (``retrieval.kind``), ``LLMClient``, prompt and trace file."""
+    from medrag.index.hybrid import build_retriever
     from medrag.llm import build_client
 
     trace_path = settings.rag.trace_path
     return RAGPipeline(
-        retriever=retriever or build_dense_retriever(settings, device),
+        retriever=retriever or build_retriever(settings, device),
         llm=llm or build_client(settings, provider),
         prompt=load_prompt(prompt or settings.rag.prompt),
         config=config or RAGConfig.from_settings(settings),

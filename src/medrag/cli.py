@@ -268,12 +268,19 @@ def search(
     device: Annotated[
         str | None, typer.Option(help="Query encoder device: cpu, mps or cuda.")
     ] = None,
+    retriever_kind: Annotated[
+        str | None,
+        typer.Option("--retriever", help="dense, bm25 or hybrid (default: retrieval.kind)."),
+    ] = None,
 ) -> None:
-    """Dense search: show the chunks closest in meaning to the query. Research papers, not medical advice."""
-    from medrag.index.retriever import SearchFilter, build_dense_retriever
+    """Search the chunks (dense, BM25 or hybrid). Research papers, not medical advice."""
+    from medrag.index.hybrid import build_retriever
+    from medrag.index.retriever import SearchFilter
 
     settings = load_settings()
-    retriever = build_dense_retriever(settings, device)
+    if retriever_kind:
+        settings.retrieval.kind = retriever_kind  # type: ignore[assignment]
+    retriever = build_retriever(settings, device)
     flt = SearchFilter(year_min, year_max, tuple(pub_type or ()))
     start = time.perf_counter()
     hits = retriever.search(query, k, flt)
@@ -293,10 +300,40 @@ def search(
     if not hits:
         typer.echo("No results.")
     typer.secho(
-        f"[{len(hits)} results in {elapsed * 1000:.0f} ms, query encoding included]",
+        f"[{len(hits)} results in {elapsed * 1000:.0f} ms, {settings.retrieval.kind}, "
+        "query encoding included]",
         fg=typer.colors.BRIGHT_BLACK,
         err=True,
     )
+
+
+@app.command("bm25-index")
+def bm25_index(
+    variant: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Tokenizer variant(s): plain, stem, bio_nostem, bio (default: configured)."
+        ),
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Rebuild even if the index exists.")] = False,
+) -> None:
+    """Build the BM25 keyword index over the chunks (one folder per tokenizer variant)."""
+    from medrag.index.sparse import build_chunk_index
+
+    settings = load_settings()
+    s = settings.retrieval.sparse
+    for v in variant or [s.variant]:
+        out = s.index_dir / v
+        if (out / "meta.json").exists() and not force:
+            typer.echo(f"{out}: exists (use --force to rebuild)")
+            continue
+        typer.echo(f"Building BM25 index '{v}' from {settings.index.chunks_dir} ...")
+        meta = build_chunk_index(settings.index.chunks_dir, out, v)  # type: ignore[arg-type]
+        typer.echo(
+            f"{out}: {meta['n_docs']:,} chunks, {meta['n_terms']:,} terms, "
+            f"{meta['n_postings']:,} postings, avg {meta['avg_len']:.1f} terms, "
+            f"{meta['build_seconds']} s, peak {_peak_memory_mb():.0f} MB"
+        )
 
 
 DISCLAIMER = "Research summary from published abstracts, not medical advice."

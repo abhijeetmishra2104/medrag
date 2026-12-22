@@ -98,6 +98,20 @@ index:
   oversampling: 2.0
   rescore: true
 
+retrieval:
+  kind: dense                 # dense | bm25 | hybrid (the answer pipeline's search)
+  sparse:
+    index_dir: data/bm25      # one sub-folder per tokenizer variant (medrag bm25-index)
+    variant: bio              # plain | stem | bio_nostem | bio
+    k1: 1.2
+    b: 0.75
+  hybrid:
+    method: rrf               # rrf | weighted
+    dense_depth: 100          # candidates from each system before fusion
+    sparse_depth: 100
+    rrf_c: 60
+    alpha: 0.5                # weighted only: dense share
+
 rag:
   retrieve_k: 20              # chunks fetched; chunks of one paper are merged into one passage
   max_passages: 6             # papers given to the model

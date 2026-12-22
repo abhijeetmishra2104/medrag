@@ -1,0 +1,55 @@
+"""Fusion arithmetic and the hybrid retriever, with fake retrievers."""
+
+from __future__ import annotations
+
+import pytest
+
+from medrag.index.hybrid import HybridParams, HybridRetriever, minmax, rrf, weighted
+
+
+def test_rrf_by_hand() -> None:
+    dense = [(1, 0.9), (2, 0.8), (3, 0.7)]
+    sparse = [(3, 30.0), (4, 20.0)]
+    fused = dict(rrf([dense, sparse], c=60))
+    assert fused[1] == pytest.approx(1 / 61)
+    assert fused[3] == pytest.approx(1 / 63 + 1 / 61)  # found by both: wins
+    assert next(pid for pid, _ in rrf([dense, sparse], c=60)) == 3
+
+
+def test_rrf_small_c_favours_top_ranks() -> None:
+    # Chunk 1: rank 1 in one list only. Chunk 2: rank 3 in both lists.
+    a = [(1, 0.0), (9, 0.0), (2, 0.0)]
+    b = [(8, 0.0), (7, 0.0), (2, 0.0)]
+    assert rrf([a, b], c=0.5)[0][0] == 1  # 1/1.5 = 0.667 > 2/3.5 = 0.571
+    assert rrf([a, b], c=60)[0][0] == 2  # 2/63 = 0.0317 > 1/61 = 0.0164
+
+
+def test_minmax_and_weighted() -> None:
+    assert minmax([(1, 10.0), (2, 5.0), (3, 0.0)]) == {1: 1.0, 2: 0.5, 3: 0.0}
+    assert minmax([(1, 3.0), (2, 3.0)]) == {1: 1.0, 2: 1.0}
+    dense = [(1, 0.9), (2, 0.5)]
+    sparse = [(2, 40.0), (3, 10.0)]
+    fused = dict(weighted(dense, sparse, alpha=0.5))
+    assert fused == {1: 0.5, 2: 0.5, 3: 0.0}
+    assert dict(weighted(dense, sparse, alpha=1.0))[1] == 1.0
+
+
+class FakeIds:
+    def __init__(self, hits):
+        self.hits = hits
+        self.calls = []
+
+    def search_ids(self, query, k=10, filters=None):
+        self.calls.append(k)
+        return self.hits[:k]
+
+
+def test_hybrid_retriever_uses_depths_and_fuses() -> None:
+    dense = FakeIds([(1001, 0.9), (2001, 0.8)])
+    sparse = FakeIds([(3001, 12.0), (1001, 9.0)])
+    h = HybridRetriever(dense, sparse, HybridParams(dense_depth=7, sparse_depth=5))
+    # 1001: 1/61 + 1/62 (both lists); 3001: 1/61; 2001: 1/62.
+    assert [pid for pid, _ in h.search_ids("q", 3)] == [1001, 3001, 2001]
+    assert dense.calls[-1] == 7 and sparse.calls[-1] == 5
+    chunks = h.search("q", 2)  # no vector store: ids only, pmid = point id // 1000
+    assert [c.pmid for c in chunks] == [1, 3]
