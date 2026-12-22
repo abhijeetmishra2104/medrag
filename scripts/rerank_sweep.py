@@ -214,11 +214,11 @@ def pool(only: str | None = None, split: str | None = None) -> None:
     print(f"judge: {stats}")
 
 
-def _dev_items(qrels):
+def _dev_items(qrels, split="dev"):
     return [
         i
         for i in load_golden(rs.GOLDEN)
-        if i.split == "dev" and i.answerable and any(g > 0 for g in qrels.get(i.id, {}).values())
+        if i.split == split and i.answerable and any(g > 0 for g in qrels.get(i.id, {}).values())
     ]
 
 
@@ -243,10 +243,10 @@ def table() -> None:
               f"{m['hit@1']:6.3f} {m['judged@10']:6.3f}")  # fmt: skip
 
 
-def compare(a: str, bs: list[str], metric: str) -> None:
+def compare(a: str, bs: list[str], metric: str, split: str = "dev") -> None:
     ranks = settings()
     qrels = load_qrels(rs.QRELS)
-    items = _dev_items(qrels)
+    items = _dev_items(qrels, split)
     base = [retrieval_scores(ranks[a][i.id], qrels[i.id])[metric] for i in items]
     for b in bs:
         other = [retrieval_scores(ranks[b][i.id], qrels[i.id])[metric] for i in items]
@@ -309,6 +309,6 @@ if __name__ == "__main__":
     elif a.step == "table":
         table()
     elif a.step == "compare":
-        compare(a.names[0], a.names[1:], a.metric)
+        compare(a.names[0], a.names[1:], a.metric, a.split or "dev")
     else:
         latency(a.names, a.n, tuple(int(x) for x in a.depths.split(",")))
