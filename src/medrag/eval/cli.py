@@ -486,7 +486,7 @@ def agreement(
             f"{name}: n={r['n']}  exact agreement {r['exact_agreement']:.3f}  kappa {r['kappa']:.3f}"
             f"  weighted kappa {r['weighted_kappa']:.3f}  binary agreement {r['binary_agreement']:.3f}"
         )
-        typer.echo(f"  rows = human, columns = judge, classes {r['classes']}:")
+        typer.echo(f"  rows = labeller, columns = judge, classes {r['classes']}:")
         for cls, row in zip(r["classes"], r["confusion"], strict=True):
             typer.echo(f"    {cls:10s} {row}")
     c, f = result["correctness"], result["faithfulness"]
