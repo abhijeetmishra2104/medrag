@@ -1,4 +1,4 @@
-"""Write synthetic training queries on a free Kaggle GPU: upload passages, push the notebook, fetch the shards.
+"""Write synthetic training queries on a free Kaggle GPU: upload passages, run the notebook, fetch shards.
 
     uv run python scripts/kaggle_generate.py upload <kaggle-user> --plan pilot|full [--model M]
     uv run python scripts/kaggle_generate.py run <kaggle-user> [--resume]
@@ -46,7 +46,8 @@ def plan(name: str, model: str | None) -> dict:
         "model": model,
         "shard_size": 500,
         "batch_size": 48,
-        "time_budget": 11 * 3600,  # Kaggle stops a session at 12 h; stop early so the shards are saved
+        "time_budget": 11
+        * 3600,  # Kaggle stops a session at 12 h; stop early so the shards are saved
     }
     return {"name": DATASET, "plan": "full", "jobs": [job]}
 
