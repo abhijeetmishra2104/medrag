@@ -444,3 +444,37 @@ def push(
         else:
             subprocess.run([kaggle, "datasets", "create", "-p", str(final)], check=True)
         typer.echo(f"pushed {final} -> kaggle.com/datasets/{meta['id']} (private)")
+
+
+@app.command("ce-score-local")
+def ce_score_local(
+    job: str = "full",
+    limit: Annotated[int, typer.Option(help="Only the first N queries (a random order).")] = 200,
+    device: str = "cpu",
+) -> None:
+    """Score a few queries' pairs with MedCPT on this machine (same output format as the Kaggle job)."""
+    import random
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from medrag.rerank.reranker import CrossEncoderReranker
+
+    base = OUT / job
+    pairs = pq.read_table(base / "ce_input" / "pairs.parquet").to_pylist()
+    random.Random(0).shuffle(pairs)
+    pairs = pairs[:limit]
+    t = pq.read_table(base / "ce_input" / "texts.parquet")
+    texts = dict(zip(t.column("point_id").to_pylist(), t.column("text").to_pylist(), strict=True))
+    ce = CrossEncoderReranker("ncbi/MedCPT-Cross-Encoder", device=device, batch_size=32)
+    out_dir = base / "ce_scores"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rows, t0 = [], time.time()
+    for i, p in enumerate(pairs, start=1):
+        s = ce.score(p["query"], [texts[x] for x in p["point_ids"]])
+        rows.append({"qid": p["qid"], "point_ids": p["point_ids"], "scores": s.tolist()})
+        if i % 20 == 0:
+            typer.echo(f"{i}/{len(pairs)} queries, {time.time() - t0:.0f} s")
+    pq.write_table(pa.Table.from_pylist(rows), out_dir / "scores-00000.parquet")
+    n = sum(len(r["point_ids"]) for r in rows)
+    typer.echo(f"{n:,} pairs in {time.time() - t0:.0f} s on {device}")
