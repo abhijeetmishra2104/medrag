@@ -31,12 +31,19 @@ class LLMResponse:
 class LLMError(Exception):
     """A call failed and trying again will not help (bad key, bad request, unknown model)."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        """HTTP status from the provider, when the failure came from an HTTP response."""
+
 
 class RetryableError(LLMError):
     """A call failed in a way that may pass on a later try (rate limit, server error, timeout)."""
 
-    def __init__(self, message: str, retry_after: float | None = None) -> None:
-        super().__init__(message)
+    def __init__(
+        self, message: str, retry_after: float | None = None, status: int | None = None
+    ) -> None:
+        super().__init__(message, status=status)
         self.retry_after = retry_after
         """Seconds the provider asked us to wait, from its ``Retry-After`` header, if any."""
 
@@ -65,5 +72,5 @@ def status_error(provider: str, status: int, body: str, retry_after: str | None)
                 wait = float(retry_after)
             except ValueError:
                 wait = None
-        return RetryableError(message, retry_after=wait)
-    return LLMError(message)
+        return RetryableError(message, retry_after=wait, status=status)
+    return LLMError(message, status=status)

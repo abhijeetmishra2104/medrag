@@ -9,7 +9,7 @@ import pytest
 
 from medrag.config import ProviderSettings
 from medrag.llm.base import LLMError, RetryableError
-from medrag.llm.providers import OllamaProvider, OpenAICompatibleProvider
+from medrag.llm.providers import OllamaProvider, OpenAICompatibleProvider, RotatingKeyProvider
 
 MSGS = [{"role": "user", "content": "hi"}]
 
@@ -164,3 +164,54 @@ def test_ollama_stream_error_line_raises() -> None:
     p = ollama_provider(lambda r: httpx.Response(200, text=body))
     with pytest.raises(LLMError, match="model not found"):
         list(p.stream(MSGS, {}))
+
+
+def make_keyed_provider(key: str, handler) -> OpenAICompatibleProvider:
+    ps = ProviderSettings(base_url="https://api.test/v1", model="m", api_key_name="groq_api_key")
+    http = httpx.Client(
+        base_url="https://api.test/v1/",
+        headers={"Authorization": f"Bearer {key}"},
+        transport=httpx.MockTransport(handler),
+    )
+    return OpenAICompatibleProvider("groq", ps, api_key=key, http=http)
+
+
+def test_rotating_key_provider_moves_to_next_key_after_a_daily_429() -> None:
+    seen: list[str] = []
+    now = [0.0]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        key = request.headers["authorization"].removeprefix("Bearer ")
+        seen.append(key)
+        if key == "k1":
+            return httpx.Response(
+                429, text="Rate limit reached for model on requests per day (RPD)"
+            )
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    p = RotatingKeyProvider(
+        [make_keyed_provider("k1", handler), make_keyed_provider("k2", handler)],
+        clock=lambda: now[0],
+    )
+    assert p.generate(MSGS, {}).text == "ok"
+    assert seen == ["k1", "k2"]
+    # k1 is resting for the day: the next call goes straight to k2, then round-robin still skips k1
+    assert p.generate(MSGS, {}).text == "ok"
+    assert p.generate(MSGS, {}).text == "ok"
+    assert seen == ["k1", "k2", "k2", "k2"]
+    now[0] += 24 * 3600 + 1
+    assert p.generate(MSGS, {}).text == "ok"
+    assert p.generate(MSGS, {}).text == "ok"
+    assert "k1" in seen[-2:]
+
+
+def test_rotating_key_provider_raises_when_all_keys_hit_the_limit() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, text="Rate limit reached per day (RPD)")
+
+    p = RotatingKeyProvider(
+        [make_keyed_provider("k1", handler), make_keyed_provider("k2", handler)]
+    )
+    with pytest.raises(RetryableError) as info:
+        p.generate(MSGS, {})
+    assert "per day" in str(info.value)

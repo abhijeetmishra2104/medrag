@@ -91,3 +91,16 @@ def test_nvidia_key_is_read_for_the_fallback(
     s = load_settings(config_path=tmp_path / "missing.yaml", env_file=None)
     assert s.api_key_for("nvidia") == "nvapi-test"
     assert s.llm.providers["nvidia"].kind == "openai_compatible"
+
+
+def test_multiple_groq_keys_are_collected_in_order_without_duplicates(tmp_path: Path) -> None:
+    env = write(
+        tmp_path / ".env",
+        "GROQ_API_KEY=gsk_one\nGROQ_API_KEY_2=gsk_two\nGROQ_API_KEY_3=\n"
+        "GROQ_API_KEY_4=gsk_three\nGROQ_API_KEYS=gsk_four, gsk_one\n",
+    )
+    s = load_settings(config_path=tmp_path / "missing.yaml", env_file=env)
+    assert s.api_key_for("groq") == "gsk_one"
+    assert s.api_keys_for("groq") == ["gsk_one", "gsk_two", "gsk_three", "gsk_four"]
+    assert s.api_keys_for("ollama") == []
+    assert "gsk_one" not in repr(s) and "gsk_two" not in repr(s)

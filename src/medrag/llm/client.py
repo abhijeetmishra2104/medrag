@@ -205,7 +205,8 @@ def build_client(
     llm = settings.llm
     name = provider or llm.provider
     provider_settings = llm.providers[name]
-    impl = build_provider(name, provider_settings, settings.api_key_for(name))
+    impl = build_provider(name, provider_settings, settings.api_keys_for(name))
+    key_count = getattr(impl, "key_count", 1)
     if cache is None and llm.cache.enabled:
         cache = LLMCache(llm.cache.path)
     fallback = None
@@ -214,16 +215,15 @@ def build_client(
             fallback = build_client(settings, llm.fallback, with_fallback=False, cache=cache)
         except LLMError as exc:  # for example the fallback's API key is missing
             log.warning("llm.fallback_unavailable", extra={"fields": {"error": str(exc)}})
+    tokens_per_minute = provider_settings.tokens_per_minute
     return LLMClient(
         impl,
         cache=cache,
         retry=RetryPolicy(**llm.retry.model_dump()),
-        limiter=RateLimiter(provider_settings.requests_per_minute),
+        limiter=RateLimiter(provider_settings.requests_per_minute * key_count),
         token_limiter=(
-            RateLimiter(
-                provider_settings.tokens_per_minute, burst=provider_settings.tokens_per_minute
-            )
-            if provider_settings.tokens_per_minute
+            RateLimiter(tokens_per_minute * key_count, burst=tokens_per_minute * key_count)
+            if tokens_per_minute
             else None
         ),
         defaults={"temperature": llm.temperature, "max_tokens": llm.max_tokens},

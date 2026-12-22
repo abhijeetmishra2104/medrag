@@ -291,6 +291,37 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GROQ_API_KEY", "groq_api_key")
     )
+    groq_api_keys: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEYS", "groq_api_keys")
+    )
+    """Extra Groq keys, comma or newline separated. The primary key is ``GROQ_API_KEY``."""
+    groq_api_key_2: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_2", "groq_api_key_2")
+    )
+    groq_api_key_3: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_3", "groq_api_key_3")
+    )
+    groq_api_key_4: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_4", "groq_api_key_4")
+    )
+    groq_api_key_5: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_5", "groq_api_key_5")
+    )
+    groq_api_key_6: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_6", "groq_api_key_6")
+    )
+    groq_api_key_7: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_7", "groq_api_key_7")
+    )
+    groq_api_key_8: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_8", "groq_api_key_8")
+    )
+    groq_api_key_9: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_9", "groq_api_key_9")
+    )
+    groq_api_key_10: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GROQ_API_KEY_10", "groq_api_key_10")
+    )
     nvidia_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("NVIDIA_API_KEY", "nvidia_api_key")
     )
@@ -304,13 +335,30 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("HF_TOKEN", "hf_token")
     )
 
-    def api_key_for(self, provider: str) -> str | None:
-        """The API key for ``provider``, or None when it needs none or none is set."""
+    def api_keys_for(self, provider: str) -> list[str]:
+        """All API keys for ``provider``, in order and without duplicates."""
         field = self.llm.providers[provider].api_key_name
         if field is None:
-            return None
-        secret = getattr(self, field, None)
-        return secret.get_secret_value() if secret else None
+            return []
+        values: list[SecretStr | None] = [getattr(self, field, None)]
+        if field == "groq_api_key":
+            values.extend(getattr(self, f"groq_api_key_{i}") for i in range(2, 11))
+            values.append(self.groq_api_keys)
+        keys: list[str] = []
+        for value in values:
+            if value is None:
+                continue
+            text = value.get_secret_value() if isinstance(value, SecretStr) else str(value)
+            for part in text.replace("\r", "\n").replace("\n", ",").split(","):
+                part = part.strip()
+                if part and part not in keys:
+                    keys.append(part)
+        return keys
+
+    def api_key_for(self, provider: str) -> str | None:
+        """The primary API key for ``provider``, or None when it needs none or none is set."""
+        keys = self.api_keys_for(provider)
+        return keys[0] if keys else None
 
 
 def load_settings(

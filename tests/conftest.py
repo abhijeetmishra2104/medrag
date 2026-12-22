@@ -16,6 +16,16 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Tests never read the developer's real .env, keys or MEDRAG_* variables."""
     for var in (
         "GROQ_API_KEY",
+        "GROQ_API_KEYS",
+        "GROQ_API_KEY_2",
+        "GROQ_API_KEY_3",
+        "GROQ_API_KEY_4",
+        "GROQ_API_KEY_5",
+        "GROQ_API_KEY_6",
+        "GROQ_API_KEY_7",
+        "GROQ_API_KEY_8",
+        "GROQ_API_KEY_9",
+        "GROQ_API_KEY_10",
         "NVIDIA_API_KEY",
         "GEMINI_API_KEY",
         "OPENROUTER_API_KEY",
