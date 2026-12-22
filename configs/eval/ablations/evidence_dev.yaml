@@ -1,0 +1,8 @@
+name: evidence_dev
+description: >-
+  Evidence-aware ordering on top of the hybrid first stage (no reranker), retrieval only: chunks of systematic
+  reviews, meta-analyses and randomized trials move up N places. Every row is one change from the hybrid row.
+rows:
+  - {label: "hybrid (weighted 0.6)", config: hybrid_weighted}
+  - {label: "+ evidence ordering, 3 places", config: hybrid_evidence3}
+  - {label: "+ evidence ordering, 5 places", config: hybrid_evidence5}

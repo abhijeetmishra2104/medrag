@@ -1,4 +1,4 @@
-"""Score reranker candidates on a free Kaggle T4 GPU instead of the 8 GB laptop.
+"""Score reranker candidates on a free Kaggle GPU (P100) instead of the 8 GB laptop.
 
 The laptop cannot keep a 110M-parameter cross-encoder on its GPU next to everything else (it stalls under
 memory pressure), so the heavy part of ``rerank_sweep.py score`` runs here. Same models, same inputs, same
@@ -118,7 +118,7 @@ def run(user: str) -> None:
         "kernel_type": "script",
         "is_private": True,
         "enable_gpu": True,
-        "machine_shape": "NvidiaTeslaT4",
+        "machine_shape": "NvidiaTeslaP100",
         "enable_internet": True,  # downloads the models from Hugging Face
         "dataset_sources": [f"{user}/{DATASET}"],
         "kernel_sources": [],
