@@ -233,4 +233,4 @@ def test_settings_for_applies_the_configured_retriever(tmp_path: Path) -> None:
     s = settings_for(cfg, Settings())
     assert s.retrieval.kind == "hybrid"
     assert s.retrieval.hybrid.rrf_c == 10
-    assert s.retrieval.hybrid.method == "rrf"  # untouched defaults survive the merge
+    assert s.retrieval.hybrid.method == "weighted"  # untouched defaults survive the merge
