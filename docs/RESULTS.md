@@ -23,6 +23,10 @@ have no answers, so the answer columns are n/a.
 | ID | Date | Configuration | Split (n) | Recall@10 | nDCG@10 | MRR@10 | Context recall | Faithfulness | Citation P / R | Answer correct | Abstain acc. | Refusal acc. | p95 answer latency (s) | Run | Commit | Command |
 |----|------|---------------|-----------|-----------|---------|--------|----------------|--------------|----------------|----------------|--------------|--------------|------------------------|-----|--------|---------|
 | R1 | 2026-12-22 | baseline_dense | test (142) | 0.910 [0.877, 0.941] | 0.920 [0.896, 0.944] | 0.983 [0.961, 1.000] | 0.787 [0.736, 0.836] | 0.988 [0.975, 0.997] | 1.000 / 0.885 | 0.884 [0.838, 0.926] | 0.985 [0.963, 1.000] | 0.875 [0.625, 1.000] | n/a | artifacts/eval/runs/20261222-085601_baseline_dense_test | 8237a25 | `uv run medrag eval --config baseline_dense` |
+| R2 | 2026-12-22 | baseline_dense (retrieval only) | test (142) | 0.822 [0.775, 0.867] | 0.888 [0.859, 0.917] | 0.985 [0.965, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105705_baseline_dense_test | 98322af | `uv run medrag eval --config baseline_dense --no-generate` |
+| R3 | 2026-12-22 | bm25 (retrieval only) | test (142) | 0.742 [0.686, 0.797] | 0.828 [0.790, 0.864] | 0.963 [0.933, 0.987] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105714_bm25_test | 98322af | `uv run medrag eval --config bm25 --no-generate` |
+| R4 | 2026-12-22 | hybrid_rrf (retrieval only) | test (142) | 0.807 [0.760, 0.854] | 0.885 [0.858, 0.910] | 1.000 [1.000, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105722_hybrid_rrf_test | 98322af | `uv run medrag eval --config hybrid_rrf --no-generate` |
+| R5 | 2026-12-22 | hybrid_weighted (retrieval only) | test (142) | 0.823 [0.778, 0.867] | 0.894 [0.868, 0.918] | 0.995 [0.986, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105736_hybrid_weighted_test | 98322af | `uv run medrag eval --config hybrid_weighted --no-generate` |
 
 ## Public benchmarks (retriever only)
 
