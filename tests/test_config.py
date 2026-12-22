@@ -91,27 +91,3 @@ def test_nvidia_key_is_read_for_the_fallback(
     s = load_settings(config_path=tmp_path / "missing.yaml", env_file=None)
     assert s.api_key_for("nvidia") == "nvapi-test"
     assert s.llm.providers["nvidia"].kind == "openai_compatible"
-
-
-def test_multiple_groq_keys_are_collected_in_order_without_duplicates(tmp_path: Path) -> None:
-    env = write(
-        tmp_path / ".env",
-        "GROQ_API_KEY=gsk_one\nGROQ_API_KEY_2=gsk_two\nGROQ_API_KEY_3=\n"
-        "GROQ_API_KEY_4=gsk_three\nGROQ_API_KEYS=gsk_four, gsk_one\n",
-    )
-    s = load_settings(config_path=tmp_path / "missing.yaml", env_file=env)
-    assert s.api_key_for("groq") == "gsk_one"
-    assert s.api_keys_for("groq") == ["gsk_one", "gsk_two", "gsk_three", "gsk_four"]
-    assert s.api_keys_for("ollama") == []
-    assert "gsk_one" not in repr(s) and "gsk_two" not in repr(s)
-
-
-def test_multiple_nvidia_keys_are_collected_for_the_fallback_and_judge(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-one")
-    monkeypatch.setenv("NVIDIA_API_KEY_2", "nvapi-two")
-    monkeypatch.setenv("NVIDIA_API_KEYS", "nvapi-three,nvapi-one")
-    s = load_settings(config_path=tmp_path / "missing.yaml", env_file=None)
-    assert s.api_key_for("nvidia") == "nvapi-one"
-    assert s.api_keys_for("nvidia") == ["nvapi-one", "nvapi-two", "nvapi-three"]

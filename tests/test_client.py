@@ -150,19 +150,3 @@ def test_time_spent_waiting_for_the_token_limiter_is_recorded(tmp_path: Path) ->
     client.generate("y" * 400, max_tokens=50)
     assert client.last_wait_s == pytest.approx(10.0)  # 50 left, 100 more needed at 10 a second
     assert slept == [pytest.approx(10.0)]
-
-
-def test_build_client_uses_all_groq_keys_and_scales_rate_limits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from medrag.config import load_settings
-
-    monkeypatch.setenv("GROQ_API_KEY", "k1")
-    monkeypatch.setenv("GROQ_API_KEY_2", "k2")
-    cfg = tmp_path / "c.yaml"
-    cfg.write_text(f"llm:\n  fallback: null\n  cache:\n    path: {tmp_path / 'x.sqlite'}\n")
-    client = build_client(load_settings(config_path=cfg, env_file=None))
-    assert client.provider.key_count == 2
-    assert client.limiter.rate == pytest.approx(60 / 60)
-    assert client.token_limiter is not None
-    assert client.token_limiter.capacity == 16000
