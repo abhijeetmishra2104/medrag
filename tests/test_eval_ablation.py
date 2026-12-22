@@ -53,3 +53,46 @@ def test_record_adds_then_replaces_only_its_subsection(tmp_path: Path) -> None:
         "## Next"
     )
     assert text.endswith("## Next\n\nkeep\n")
+
+
+def test_latest_run_rescores_on_current_labels(tmp_path: Path, monkeypatch) -> None:
+    import json
+
+    import medrag.eval.runner as runner
+    from medrag.eval.ablation import latest_run
+
+    golden = tmp_path / "g.jsonl"
+    golden.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "id": f"q{i}",
+                    "question": "x",
+                    "gold_answer": "",
+                    "qtype": "single_fact",
+                    "expected": "answer",
+                    "source_pmids": [1],
+                    "split": "test",
+                }
+            )
+            for i in range(2)
+        )
+    )
+    qrels = tmp_path / "qrels.jsonl"
+    qrels.write_text(
+        json.dumps({"qid": "q0", "pmid": 7, "grade": 2, "by": "t"})
+        + "\n"
+        + json.dumps({"qid": "q1", "pmid": 1, "grade": 2, "by": "t"})
+    )
+    runs = tmp_path / "runs"
+    old, new = runs / "20260101-000000_cfg_test", runs / "20260102-000000_cfg_test"
+    for d, n in ((old, 2), (new, 1)):  # the newest run is incomplete: skip it
+        d.mkdir(parents=True)
+        recs = [{"id": f"q{i}", "expected": "answer", "ranked": [7, 1],
+                 "retrieval": {"ndcg@10": 0.0}} for i in range(n)]  # fmt: skip
+        (d / "results.jsonl").write_text("\n".join(json.dumps(r) for r in recs))
+    monkeypatch.setattr(runner, "RUNS_DIR", runs)
+    cfg = runner.EvalConfig(name="cfg", golden=golden, qrels=qrels)
+    run_dir, records = latest_run(cfg, "test")
+    assert run_dir == old
+    assert records[0]["retrieval"]["ndcg@10"] == 1.0  # re-scored, not the stored 0.0

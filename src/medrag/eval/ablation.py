@@ -67,18 +67,65 @@ def run_grid(
     split: str,
     *,
     generate: bool = False,
+    reuse: bool = False,
     progress: Callable[[str], None] = print,
 ) -> list[Row]:
+    """Run every row. With ``reuse``, take each row's latest complete run folder for this split instead
+    (run them one per process with ``medrag eval --config X --no-generate`` when memory is tight); their
+    retrieval scores are recomputed against the current label file, so rows stay comparable."""
     from medrag.eval.runner import EvalConfig, run
 
     rows: list[Row] = []
     for spec in grid.rows:
         cfg = EvalConfig.load(spec["config"])
         progress(f"== {spec['label']} ({cfg.name})")
-        res = run(cfg, split=split, generate=generate, use_judge=generate, progress=progress)
-        summary = report.summarize(res.records)
-        rows.append(Row(spec["label"], cfg.name, res.run_dir, res.records, res.complete, summary))
+        if reuse:
+            run_dir, records = latest_run(cfg, split)
+            complete = True
+        else:
+            res = run(cfg, split=split, generate=generate, use_judge=generate, progress=progress)
+            run_dir, records, complete = res.run_dir, res.records, res.complete
+            free_accelerator_memory()
+        summary = report.summarize(records)
+        rows.append(Row(spec["label"], cfg.name, run_dir, records, complete, summary))
     return rows
+
+
+def latest_run(cfg: Any, split: str) -> tuple[Path, list[dict[str, Any]]]:
+    """Newest run folder of ``cfg`` on ``split`` that has every question, re-scored on today's labels."""
+    from medrag.eval.golden import load_golden, load_qrels
+    from medrag.eval.metrics import retrieval_scores
+    from medrag.eval.runner import RUNS_DIR
+
+    want = {i.id for i in load_golden(cfg.golden) if split in ("all", i.split)}
+    qrels = load_qrels(cfg.qrels)
+    for run_dir in sorted(RUNS_DIR.glob(f"*_{cfg.name}_{split}"), reverse=True):
+        path = run_dir / "results.jsonl"
+        if not path.exists():
+            continue
+        records = [json.loads(x) for x in path.read_text().splitlines()]
+        if {r["id"] for r in records} != want:
+            continue
+        for r in records:
+            grades = qrels.get(r["id"], {})
+            if r.get("expected") == "answer" and any(g > 0 for g in grades.values()):
+                r["retrieval"] = retrieval_scores(r["ranked"], grades)
+        return run_dir, records
+    raise FileNotFoundError(f"no complete run of {cfg.name} on {split} in {RUNS_DIR}")
+
+
+def free_accelerator_memory() -> None:
+    """Drop the models of the row just run before the next row loads its own (8 GB machine)."""
+    import gc
+
+    gc.collect()
+    try:
+        import torch
+
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
+    except ImportError:  # pragma: no cover
+        pass
 
 
 def stage_p95(records: Sequence[dict[str, Any]]) -> dict[str, float]:

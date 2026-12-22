@@ -570,6 +570,9 @@ def ablation(
     record: Annotated[
         bool, typer.Option(help="Write the table under 'Ablation summary' in docs/RESULTS.md.")
     ] = False,
+    reuse: Annotated[
+        bool, typer.Option(help="Use each row's latest complete run folder instead of running it.")
+    ] = False,
 ) -> None:
     """Run each configuration of a grid on the same questions and print the ablation table."""
     from medrag.eval import ablation as ab
@@ -580,7 +583,7 @@ def ablation(
         if generate
         else ["ndcg@10", "recall@10", "recall@20", "mrr@10"]
     )
-    rows = ab.run_grid(g, split, generate=generate, progress=lambda m: None)
+    rows = ab.run_grid(g, split, generate=generate, reuse=reuse, progress=lambda m: None)
     md = ab.table(rows, keys)
     out = ab.write(rows, g, split, keys, _command_line())
     typer.echo(md)
