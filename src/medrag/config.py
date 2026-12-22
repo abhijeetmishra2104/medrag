@@ -208,6 +208,27 @@ class RerankSettings(BaseModel):
     max_length: int = Field(default=512, gt=0)
 
 
+class QuerySettings(BaseModel):
+    """Changes to the question before the first-stage search (the reranker still reads the original)."""
+
+    abbreviations: bool = False
+    abbreviations_path: Path = Path("data/abbrev/abbreviations.json")
+    llm: Literal["none", "rewrite", "hyde", "multi"] = "none"
+    llm_provider: str = "nvidia_qwen"
+    """An entry under ``llm.providers``; not the answer model, and not the judge's model family."""
+
+
+class MetadataSettings(BaseModel):
+    """Filters read from the question, and evidence-aware ordering."""
+
+    filters: Literal["off", "hard", "soft"] = "off"
+    boost: int = Field(default=5, ge=0)
+    """Soft filters: matching chunks move up this many places."""
+    evidence_boost: int = Field(default=0, ge=0)
+    """Systematic reviews, meta-analyses and randomized trials move up this many places (0 = off)."""
+    depth: int = Field(default=50, gt=0)
+
+
 class RetrievalSettings(BaseModel):
     """Which search the answer pipeline uses: ``dense``, ``bm25`` or ``hybrid`` (both, fused)."""
 
@@ -215,6 +236,8 @@ class RetrievalSettings(BaseModel):
     sparse: SparseSettings = Field(default_factory=SparseSettings)
     hybrid: HybridSettings = Field(default_factory=HybridSettings)
     rerank: RerankSettings = Field(default_factory=RerankSettings)
+    query: QuerySettings = Field(default_factory=QuerySettings)
+    metadata: MetadataSettings = Field(default_factory=MetadataSettings)
 
 
 PassageOrder = Literal["score", "edges"]

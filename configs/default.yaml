@@ -37,6 +37,15 @@ llm:
       extra_body:         # thinking on, its reasoning filled max_tokens and cut 4 of 13 answers off
         chat_template_kwargs:
           enable_thinking: false
+    nvidia_qwen:          # query rewriting only: same NVIDIA key, a different family from judge and answerer
+      kind: openai_compatible
+      base_url: https://integrate.api.nvidia.com/v1
+      model: qwen/qwen4-35b-a3b
+      api_key_name: nvidia_api_key
+      requests_per_minute: 20
+      extra_body:
+        chat_template_kwargs:
+          enable_thinking: false
     gemini:               # free tier; Google may use free-tier prompts to improve its products
       kind: openai_compatible
       base_url: https://generativelanguage.googleapis.com/v1beta/openai
@@ -118,6 +127,16 @@ retrieval:
     device: null              # null = mps if available, else cpu
     batch_size: 16
     max_length: 512
+  query:
+    abbreviations: false      # add the other form of known abbreviations (data/abbrev, from the corpus)
+    abbreviations_path: data/abbrev/abbreviations.json
+    llm: none                 # none | rewrite | hyde | multi
+    llm_provider: nvidia_qwen
+  metadata:
+    filters: "off"            # off | hard | soft: year / study type read from the question
+    boost: 5                  # soft: matching chunks move up this many places
+    evidence_boost: 0         # systematic reviews, meta-analyses, RCTs move up this many places
+    depth: 50
 
 rag:
   retrieve_k: 20              # chunks fetched; chunks of one paper are merged into one passage
