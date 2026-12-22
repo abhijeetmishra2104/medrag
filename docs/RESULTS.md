@@ -124,6 +124,25 @@ p 0.016; hybrid + MedCPT @30 recall@20 +0.029 [+0.005, +0.055] p 0.023 (nDCG@10 
 bge @50 nDCG@10 −0.039 [−0.065, −0.014] p 0.004; hybrid + MiniLM @50 −0.051 [−0.076, −0.027] p < 0.001.
 MedCPT @30 vs @50: −0.002, p 0.75. Chosen: MedCPT, N = 30.
 
+## Study-type filters read from the question
+
+Rules read a requested study type from the question (randomized trials, meta-analyses, systematic reviews)
+and apply it either as a hard filter (only matching papers are searched) or as a soft boost (matching chunks
+move up 5 places). Year filters were not tested: 96.6% of the corpus is from 2025. Hybrid first stage, no
+reranker; every top-10 paper labelled (454 new labels). `uv run python scripts/filter_eval.py report`.
+Type match@10 = share of the top 10 papers that have a requested type.
+
+| Questions | Mode | nDCG@10 | type match@10 | nDCG@10 vs off (paired) | source paper missing from top 10 |
+|---|---|---|---|---|---|
+| 24 handwritten study-type questions | off | 0.766 | 0.233 | | |
+| | hard | 0.414 | 1.000 | −0.352 [−0.493, −0.220] p < 0.001 | |
+| | soft | 0.745 | 0.287 | −0.021 [−0.080, +0.028] p 0.50 | |
+| 6 golden questions where the rules fire | off | 0.891 | 0.233 | | 0 of 6 |
+| | hard | 0.607 | 1.000 | −0.284 [−0.603, −0.040] p 0.13 | 2 of 6 |
+| | soft | 0.833 | 0.300 | −0.058 [−0.186, +0.015] p 0.75 | 0 of 6 |
+
+The rules extract the intended type for all 24 handwritten questions. Filters stay off by default.
+
 ## Ablation summary
 
 What each component added over the baseline.
