@@ -260,7 +260,7 @@ def latency(models: list[str], n_questions: int = 60) -> None:
 
     stages = first_stages()
     items = load_golden(rs.GOLDEN)[:n_questions]
-    texts = chunk_texts({p for i in items for p in stages["hybrid"][i.id]})
+    texts = candidate_texts({})  # cached by the score step; every hybrid candidate is in it
     out = {}
     for m in models:
         r = CrossEncoderReranker(m)
