@@ -367,9 +367,16 @@ def _latest_run(name: str | None) -> Path:
     runs = sorted(p for p in RUNS_DIR.glob("*") if p.is_dir() and (p / "results.jsonl").exists())
     if name:
         runs = [p for p in runs if name in p.name]
+    # Labelling needs judged answers: skip retrieval-only and smoke runs.
+    runs = [p for p in runs if not p.name.endswith("_smoke") and _has_judged_answers(p)]
     if not runs:
-        raise typer.BadParameter("no run folder found; run `medrag eval --config ...` first")
+        raise typer.BadParameter("no run with judged answers; run `medrag eval --config ...` first")
     return runs[-1]
+
+
+def _has_judged_answers(run_dir: Path) -> bool:
+    with (run_dir / "results.jsonl").open(encoding="utf-8") as f:
+        return any(json.loads(line).get("correctness") for line in f if line.strip())
 
 
 @app.command()
