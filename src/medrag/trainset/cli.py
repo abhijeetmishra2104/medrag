@@ -283,3 +283,117 @@ def ce_input(
     )
     n = sum(len(p["point_ids"]) for p in pairs)
     typer.echo(f"{len(pairs):,} queries, {n:,} pairs, {len(texts):,} distinct passages -> {out}")
+
+
+@app.command()
+def export(
+    job: str = "full",
+    roundtrip_col: str = "hybrid_paper_rank",
+    roundtrip_k: int = 20,
+    skip_top: Annotated[int, typer.Option(help="Drop candidates at fused rank <= this.")] = 0,
+    abs_threshold: Annotated[
+        float | None, typer.Option(help="Drop candidates with CE >= this.")
+    ] = None,
+    margin: Annotated[
+        float | None, typer.Option(help="Drop candidates with CE >= pos - margin.")
+    ] = None,
+    keep: Annotated[int, typer.Option(help="Negatives stored per query.")] = 10,
+    min_negatives: Annotated[int, typer.Option(help="Drop queries with fewer negatives.")] = 1,
+    val_share: float = 0.05,
+) -> None:
+    """Final dataset: negatives chosen, split by near-duplicate cluster, leakage-checked, parquet."""
+    from collections import Counter
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from medrag.trainset.leakage import HeldOut, check_leaks
+    from medrag.trainset.negatives import NegativeRule, select
+    from medrag.trainset.split import assign, clusters
+
+    base = OUT / job
+    held = HeldOut.load(_held_out_path())
+    rows = {r["qid"]: r for r in _kept_after_roundtrip(job, roundtrip_col, roundtrip_k)}
+    pairs = {r["qid"]: r for r in pq.read_table(base / "ce_input" / "pairs.parquet").to_pylist()}
+    rule = NegativeRule(skip_top, abs_threshold, margin, keep)
+    out, drops, scored = [], Counter(), set()
+    for f in sorted((base / "ce_scores").glob("scores-*.parquet")):
+        for sc in pq.read_table(f).to_pylist():
+            r, p = rows.get(sc["qid"]), pairs[sc["qid"]]
+            scored.add(sc["qid"])
+            if r is None:
+                continue
+            cands = list(zip(p["ranks"][1:], sc["point_ids"][1:], sc["scores"][1:], strict=True))
+            kept, dropped = select(cands, sc["scores"][0], rule)
+            drops.update(dropped)
+            if len(kept) < min_negatives:
+                drops["query_without_negatives"] += 1
+                continue
+            out.append(
+                {
+                    **r,
+                    "positive_point_id": sc["point_ids"][0],
+                    "positive_score": sc["scores"][0],
+                    "negative_point_ids": [pid for _, pid, _ in kept],
+                    "negative_pmids": [pid // 1000 for _, pid, _ in kept],
+                    "negative_scores": [s for _, _, s in kept],
+                    "negative_ranks": [k for k, _, _ in kept],
+                }
+            )
+    no_scores = len(set(rows) - scored)
+    passages = _passages()
+    pmids = sorted({r["pmid"] for r in out})
+    by_pmid = {p["pmid"]: f"{p['title']} {p['text']}" for p in passages.values()}
+    cl = clusters(pmids, [by_pmid[p] for p in pmids])
+    side = assign(cl, val_share)
+    val_pmids = {p for p, s in side.items() if s == "validation"}
+    removed_val_negs = 0
+    for r in out:
+        r["split"] = side[r["pmid"]]
+        if r["split"] == "train":
+            keep_idx = [i for i, p in enumerate(r["negative_pmids"]) if p not in val_pmids]
+            removed_val_negs += len(r["negative_pmids"]) - len(keep_idx)
+            for k in ("negative_point_ids", "negative_pmids", "negative_scores", "negative_ranks"):
+                r[k] = [r[k][i] for i in keep_idx]
+    out = [r for r in out if r["negative_point_ids"]]
+    texts = _chunk_texts(
+        {r["positive_point_id"] for r in out} | {p for r in out for p in r["negative_point_ids"]}
+    )
+    for r in out:
+        r["positive"] = texts[r["positive_point_id"]]
+        r["negatives"] = [texts[p] for p in r["negative_point_ids"]]
+    report = check_leaks(out, held)
+    if not report.ok:
+        raise typer.Exit(f"LEAK: {report.pmid_leaks[:5]} {report.query_leaks[:5]}")
+    cols = [
+        "qid", "split", "style", "query", "chunk_id", "pmid", "positive", "positive_point_id",
+        "positive_score", "negatives", "negative_point_ids", "negative_pmids", "negative_scores",
+        "negative_ranks", "model",
+    ]  # fmt: skip
+    final = OUT / "final"
+    final.mkdir(parents=True, exist_ok=True)
+    for split in ("train", "validation"):
+        part = [{c: r[c] for c in cols} for r in out if r["split"] == split]
+        part.sort(key=lambda r: r["qid"])
+        pq.write_table(pa.Table.from_pylist(part), final / f"{split}.parquet", compression="zstd")
+    stats = {
+        "rule": rule.__dict__,
+        "roundtrip": {"column": roundtrip_col, "k": roundtrip_k},
+        "queries_after_roundtrip": len(rows),
+        "queries_without_scores": no_scores,
+        "candidate_drops": dict(drops),
+        "validation_positive_negatives_removed": removed_val_negs,
+        "rows": Counter(r["split"] for r in out),
+        "papers": Counter(side[p] for p in {r["pmid"] for r in out}),
+        "papers_in_shared_clusters": len(pmids) - len(set(cl.values())),
+        "styles": {
+            s: Counter(r["style"] for r in out if r["split"] == s) for s in ("train", "validation")
+        },
+        "negatives_per_query": Counter(len(r["negative_point_ids"]) for r in out),
+        "leak_check": {
+            "pmid_leaks": len(report.pmid_leaks),
+            "query_leaks": len(report.query_leaks),
+        },
+    }
+    (final / "stats.json").write_text(json.dumps(stats, indent=1, default=dict))
+    typer.echo(json.dumps(stats, indent=1, default=dict))
