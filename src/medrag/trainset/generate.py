@@ -1,0 +1,241 @@
+"""Write synthetic search queries for sampled passages with a small open model on a GPU.
+
+    python -m medrag.trainset.generate --passages passages.parquet --out queries/ --model Qwen/...
+
+For each passage the model writes three queries in one reply, one per style:
+
+- ``keyword``: what people type into a search box ("statin myopathy coenzyme Q10");
+- ``question``: a plain research question;
+- ``clinical``: a question phrased the way a clinician or researcher would ask it (population,
+  intervention or exposure, outcome).
+
+One reply for all three styles reads the passage once (the prompt is ~80% of the tokens), and the model
+sees its own earlier queries, which nudges it to make them differ.
+
+The job is resumable: passages are processed in fixed shards of ``--shard-size``; a shard whose file exists
+is skipped, and ``--resume-from`` copies finished shards from an earlier run's output. ``--time-budget``
+stops cleanly before a hosted session's time limit, so the finished shards are saved.
+
+Runs on Kaggle with only torch, transformers and pyarrow (the package is installed without dependencies).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import time
+from pathlib import Path
+
+PROMPT_ID = "queries_v1"
+STYLES = ("keyword", "question", "clinical")
+EXAMPLE_PMIDS = (40465943,)
+"""Papers used as the worked example inside the prompt; never sampled for training."""
+
+SYSTEM = """You write search queries that people would type to find a medical research abstract.
+
+You get one abstract. Write three different queries that this abstract answers:
+1. "keyword": 3 to 8 words, the way people type into a search engine. No question mark.
+2. "question": one plain-English research question, 8 to 25 words.
+3. "clinical": one question phrased the way a clinician or researcher asks it (the patients or
+   population, the treatment or exposure, the outcome), 10 to 30 words.
+
+Rules:
+- The searcher has NOT seen the abstract. Never write "this study", "the authors", "the abstract",
+  "the passage" or "the trial" as if the reader knows which one.
+- Ask about the main finding or a specific result that the abstract really reports.
+- Do not copy phrases from the abstract: use your own words, synonyms, common or lay terms, and
+  spelled-out or abbreviated forms where natural. Never copy more than 4 words in a row.
+- Do not put numbers from the results into the query.
+- The three queries must differ from each other in words, not only in form.
+
+Reply with one JSON object and nothing else:
+{"keyword": "...", "question": "...", "clinical": "..."}"""
+
+EXAMPLE_PASSAGE = (
+    "Over-the-counter and compounded mouthwashes for radiotherapy-induced xerostomia: a randomized "
+    "controlled trial.\nHead and neck radiotherapy quantitatively and qualitatively compromises "
+    "salivary flow, and salivary substitutes have the potential to alleviate the symptoms. This study "
+    "aims to assess the effectiveness of two salivary substitutes in relieving symptoms of "
+    "radiotherapy-induced xerostomia through a double-blind randomized controlled trial. Twenty-four "
+    "patients were selected from a dental oncology clinic and randomly assigned to the over-the-counter "
+    "or compounded mouthwash group. Each patient was instructed to rinse their oral cavity with the "
+    "assigned solution three times a day for 30 days. Both participants and researchers were blinded to "
+    "the product used during the trial. The impact of xerostomia was assessed using a numerical rating "
+    "scale and validated questionnaires on oral health-related quality of life and xerostomia, "
+    "administered before and after the intervention and subsequently compared. Both groups exhibited a "
+    "statistically significant reduction in xerostomia symptoms. The studied salivary substitutes "
+    "produced transient beneficial effects on complaints of radiotherapy-induced xerostomia."
+)
+EXAMPLE_REPLY = json.dumps(
+    {
+        "keyword": "saliva substitute rinse dry mouth after head neck radiation",
+        "question": "Do artificial saliva mouth rinses ease dry mouth caused by radiation treatment "
+        "for head and neck cancer?",
+        "clinical": "In head and neck cancer patients with radiation-induced xerostomia, does a "
+        "commercial saliva substitute relieve symptoms as well as a pharmacy-compounded one?",
+    }
+)
+
+
+def passage_text(title: str, text: str) -> str:
+    return f"{title.strip()}\n{text.strip()}"
+
+
+def build_messages(title: str, text: str) -> list[dict[str, str]]:
+    return [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": f"Abstract:\n{EXAMPLE_PASSAGE}"},
+        {"role": "assistant", "content": EXAMPLE_REPLY},
+        {"role": "user", "content": f"Abstract:\n{passage_text(title, text)}"},
+    ]
+
+
+_OBJECT = re.compile(r"\{.*?\}", re.S)
+
+
+def parse_reply(reply: str) -> dict[str, str] | None:
+    """The three queries from a reply, or None when no JSON object with all three non-empty keys."""
+    for m in _OBJECT.finditer(reply):
+        try:
+            d = json.loads(m.group(0))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(d, dict) and all(isinstance(d.get(s), str) and d[s].strip() for s in STYLES):
+            return {s: " ".join(d[s].split()) for s in STYLES}
+    return None
+
+
+# --- the GPU job ---------------------------------------------------------------------------------------
+
+
+def _shards(n: int, size: int) -> list[tuple[int, int]]:
+    return [(i, min(i + size, n)) for i in range(0, n, size)]
+
+
+def run(args: argparse.Namespace) -> None:
+    import pyarrow.parquet as pq
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    rows = pq.read_table(args.passages, columns=["chunk_id", "pmid", "title", "text"]).to_pylist()
+    if args.limit:
+        rows = rows[: args.limit]
+    if args.resume_from:
+        for f in sorted(Path(args.resume_from).glob("queries-*.jsonl")):
+            if not (out / f.name).exists():
+                shutil.copy2(f, out / f.name)
+                print("copied", f.name, flush=True)
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype = torch.float16 if device == "cuda" else torch.float32
+    tok = AutoTokenizer.from_pretrained(args.model)
+    tok.padding_side = "left"
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=dtype).to(device).eval()
+    gpu = torch.cuda.get_device_name(0) if device == "cuda" else "cpu"
+    print(f"model {args.model} on {gpu}, {len(rows)} passages", flush=True)
+
+    t_start = time.time()
+    report = {"model": args.model, "gpu": gpu, "prompt_id": PROMPT_ID, "shards": []}
+    for si, (a, b) in enumerate(_shards(len(rows), args.shard_size)):
+        path = out / f"queries-{si:05d}.jsonl"
+        if path.exists():
+            continue
+        if args.time_budget and time.time() - t_start > args.time_budget:
+            print("time budget reached; stopping before shard", si, flush=True)
+            break
+        t0 = time.time()
+        shard = rows[a:b]
+        prompts = [
+            tok.apply_chat_template(
+                build_messages(r["title"], r["text"]), tokenize=False, add_generation_prompt=True
+            )
+            for r in shard
+        ]
+        lengths = [len(tok(p).input_ids) for p in prompts]
+        order = sorted(range(len(shard)), key=lambda i: lengths[i])
+        replies: dict[int, str] = {}
+        new_tokens = 0
+        torch.manual_seed(args.seed + si)
+        for k in range(0, len(order), args.batch_size):
+            idx = order[k : k + args.batch_size]
+            enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)
+            with torch.no_grad():
+                gen = model.generate(
+                    **enc,
+                    max_new_tokens=args.max_new_tokens,
+                    do_sample=args.temperature > 0,
+                    temperature=args.temperature if args.temperature > 0 else None,
+                    top_p=args.top_p if args.temperature > 0 else None,
+                    pad_token_id=tok.pad_token_id,
+                )
+            tail = gen[:, enc.input_ids.shape[1] :]
+            for i, seq in zip(idx, tail, strict=True):
+                replies[i] = tok.decode(seq, skip_special_tokens=True)
+                new_tokens += int((seq != tok.pad_token_id).sum())
+        tmp = path.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            for i, r in enumerate(shard):
+                parsed = parse_reply(replies[i])
+                rec = {
+                    "chunk_id": r["chunk_id"],
+                    "pmid": r["pmid"],
+                    "reply": replies[i],
+                    "queries": parsed,
+                    "prompt_tokens": lengths[i],
+                    "model": args.model,
+                    "prompt_id": PROMPT_ID,
+                    "seed": args.seed + si,
+                }
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        tmp.replace(path)
+        secs = time.time() - t0
+        report["shards"].append(
+            {
+                "shard": si,
+                "passages": len(shard),
+                "seconds": round(secs, 1),
+                "new_tokens": new_tokens,
+            }
+        )
+        print(
+            f"shard {si}: {len(shard)} passages in {secs:.0f} s "
+            f"({len(shard) / secs:.2f}/s, {new_tokens / secs:.0f} new tok/s)",
+            flush=True,
+        )
+    done = sorted(out.glob("queries-*.jsonl"))
+    report.update(
+        {
+            "shards_done": len(done),
+            "shards_total": len(_shards(len(rows), args.shard_size)),
+            "seconds": round(time.time() - t_start, 1),
+        }
+    )
+    (out / "report.json").write_text(json.dumps(report, indent=1))
+    print(json.dumps({k: v for k, v in report.items() if k != "shards"}), flush=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--passages", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--model", default="Qwen/Qwen3-4B-Instruct-2507")
+    ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument("--shard-size", type=int, default=500)
+    ap.add_argument("--max-new-tokens", type=int, default=160)
+    ap.add_argument("--temperature", type=float, default=0.7)
+    ap.add_argument("--top-p", type=float, default=0.9)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--resume-from", default=None)
+    ap.add_argument("--time-budget", type=float, default=0, help="seconds; 0 = no limit")
+    run(ap.parse_args())
+
+
+if __name__ == "__main__":
+    main()
