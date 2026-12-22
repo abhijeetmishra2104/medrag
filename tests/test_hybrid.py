@@ -68,3 +68,33 @@ def test_hybrid_search_keeps_dense_similarity() -> None:
     chunks = HybridRetriever(dense, sparse).search("q", 3)
     sims = {c.pmid: c.similarity for c in chunks}
     assert sims == {1: 0.83, 2: 0.71, 3: None}  # chunk 3 came only from BM25
+
+
+def test_build_retriever_stacks_wrappers_in_order(monkeypatch) -> None:
+    import medrag.index.hybrid as hy
+    import medrag.llm as llm_mod
+    import medrag.query.abbrev as ab
+    import medrag.rerank.reranker as rr
+    from medrag.config import load_settings
+    from medrag.query.filters import MetadataRetriever
+    from medrag.query.rewrite import QueryRewritingRetriever
+
+    class First:
+        def search(self, query, k=10, filters=None):
+            return []
+
+    monkeypatch.setattr(hy, "_first_stage", lambda s, d=None: First())
+    monkeypatch.setattr(rr, "build_reranker", lambda s, d=None: object())
+    monkeypatch.setattr(llm_mod, "build_client", lambda *a, **kw: object())
+    monkeypatch.setattr(ab.Abbreviations, "load", classmethod(lambda cls, p: cls({})))
+    s = load_settings()
+    assert isinstance(hy.build_retriever(s), First)  # everything off by default
+    s.retrieval.query.abbreviations = True
+    s.retrieval.query.llm = "multi"
+    s.retrieval.rerank.enabled = True
+    s.retrieval.metadata.evidence_boost = 3
+    r = hy.build_retriever(s)
+    assert isinstance(r, MetadataRetriever)
+    assert isinstance(r.base, rr.RerankingRetriever)
+    assert isinstance(r.base.base, QueryRewritingRetriever) and r.base.base.mode == "multi"
+    assert isinstance(r.base.base.base, First)

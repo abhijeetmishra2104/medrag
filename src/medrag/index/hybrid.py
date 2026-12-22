@@ -129,16 +129,34 @@ class HybridRetriever:
 
 
 def build_retriever(settings: Settings, device: str | None = None):
-    """The retriever the settings ask for (``dense``, ``bm25`` or ``hybrid``), wrapped by the reranker when
-    ``retrieval.rerank.enabled``."""
-    base = _first_stage(settings, device)
-    if settings.retrieval.rerank.enabled:
+    """The retriever the settings ask for: first stage (``dense``, ``bm25`` or ``hybrid``), then, when
+    switched on, query rewriting, the reranker (which reads the original question) and metadata ordering."""
+    r = settings.retrieval
+    retriever = _first_stage(settings, device)
+    q = r.query
+    if q.abbreviations or q.llm != "none":
+        from medrag.query.rewrite import LLMQueryWriter, QueryRewritingRetriever
+
+        abbreviations = writer = None
+        if q.abbreviations:
+            from medrag.query.abbrev import Abbreviations
+
+            abbreviations = Abbreviations.load(q.abbreviations_path)
+        if q.llm != "none":
+            from medrag.llm import build_client
+
+            writer = LLMQueryWriter(build_client(settings, q.llm_provider, with_fallback=False))
+        retriever = QueryRewritingRetriever(retriever, abbreviations, writer, q.llm)
+    if r.rerank.enabled:
         from medrag.rerank.reranker import RerankingRetriever, build_reranker
 
-        return RerankingRetriever(
-            base, build_reranker(settings, device), settings.retrieval.rerank.depth
-        )
-    return base
+        retriever = RerankingRetriever(retriever, build_reranker(settings, device), r.rerank.depth)
+    m = r.metadata
+    if m.filters != "off" or m.evidence_boost:
+        from medrag.query.filters import MetadataRetriever
+
+        retriever = MetadataRetriever(retriever, m.filters, m.boost, m.evidence_boost, m.depth)
+    return retriever
 
 
 def _first_stage(settings: Settings, device: str | None = None):
