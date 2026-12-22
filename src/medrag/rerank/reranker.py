@@ -13,8 +13,10 @@ The chunk's ``score`` becomes the reranker score; ``similarity`` (dense cosine) 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -123,6 +125,73 @@ class RerankingRetriever:
         return getattr(self.base, name)
 
 
-def build_reranker(settings: Settings, device: str | None = None) -> CrossEncoderReranker:
+SHORT_NAMES = {
+    "ncbi/MedCPT-Cross-Encoder": "medcpt",
+    "BAAI/bge-reranker-base": "bge",
+    "cross-encoder/ms-marco-MiniLM-L6-v2": "minilm",
+}
+"""File-name stems used by ``scripts/rerank_sweep.py`` for cached scores."""
+
+
+class CachedScoreReranker:
+    """Evaluation only: scores computed earlier for the same model (e.g. on a Kaggle GPU) are looked up by
+    (question, passage text); any pair not in the cache is scored by the real model, loaded on first need.
+    Same numbers as live scoring, without holding the model on a laptop GPU that is short of memory.
+    ``hits`` / ``misses`` count lookups so a run can report how much was live."""
+
+    def __init__(self, cache: dict[str, float], fallback: Callable[[], Reranker]) -> None:
+        self.cache, self._fallback_factory = cache, fallback
+        self._fallback: Reranker | None = None
+        self.hits = self.misses = 0
+
+    @staticmethod
+    def key(query: str, passage: str) -> str:
+        return hashlib.sha1(f"{query}\x00{passage}".encode()).hexdigest()
+
+    @classmethod
+    def load(cls, directory: Path, short: str, golden: Path, fallback: Callable[[], Reranker]):
+        """``directory`` holds ``scores_<short>.npz`` (question id -> point ids, scores) and
+        ``cand_texts.json`` (point id -> passage text), as written by the reranker sweep."""
+        import json
+
+        from medrag.eval.golden import load_golden
+
+        texts = json.loads((directory / "cand_texts.json").read_text(encoding="utf-8"))
+        questions = {i.id: i.question for i in load_golden(golden)}
+        z = np.load(directory / f"scores_{short}.npz")
+        cache: dict[str, float] = {}
+        for f in z.files:
+            if f.endswith("|ids"):
+                qid = f[:-4]
+                for pid, sc in zip(z[f].tolist(), z[f"{qid}|scores"].tolist(), strict=True):
+                    cache[cls.key(questions[qid], texts[str(pid)])] = float(sc)
+        return cls(cache, fallback)
+
+    def score(self, query: str, passages: Sequence[str]) -> np.ndarray:
+        out = np.empty(len(passages), dtype=np.float32)
+        missing = []
+        for i, p in enumerate(passages):
+            v = self.cache.get(self.key(query, p))
+            if v is None:
+                missing.append(i)
+            else:
+                out[i] = v
+        self.hits += len(passages) - len(missing)
+        self.misses += len(missing)
+        if missing:
+            if self._fallback is None:
+                self._fallback = self._fallback_factory()
+            out[missing] = self._fallback.score(query, [passages[i] for i in missing])
+        return out
+
+
+def build_reranker(settings: Settings, device: str | None = None) -> Reranker:
     r = settings.retrieval.rerank
-    return CrossEncoderReranker(r.model, device or r.device, r.batch_size, r.max_length)
+
+    def live() -> CrossEncoderReranker:
+        return CrossEncoderReranker(r.model, device or r.device, r.batch_size, r.max_length)
+
+    if r.score_cache is not None:
+        short = SHORT_NAMES.get(r.model, r.model.rsplit("/", 1)[-1].lower())
+        return CachedScoreReranker.load(r.score_cache, short, r.score_cache_golden, live)
+    return live()

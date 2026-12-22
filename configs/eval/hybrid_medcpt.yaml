@@ -20,6 +20,8 @@ settings:
       enabled: true
       model: ncbi/MedCPT-Cross-Encoder
       depth: 30
+      score_cache: artifacts/s07   # MedCPT scores computed on a Kaggle T4 (same model; laptop GPU too short of
+                                   # memory); pairs not in it are scored live. Latency is measured separately.
   llm:
     fallback: null      # one model answers every question; a Groq outage must not mix in another model
   rag:

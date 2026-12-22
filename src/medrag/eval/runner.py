@@ -326,4 +326,20 @@ def run(
     complete = not generate or all(r.get("generation") == "done" for r in records)
     if generate and judge is not None:
         complete = complete and not any(r.get("judge_error") for r in records)
+    cache = rerank_cache_counts(pipeline.retriever)
+    if cache:  # how many reranker scores came from the cache vs the live model
+        meta["rerank_score_cache"] = cache
+        (run_dir / "config.json").write_text(json.dumps(meta, indent=2, default=str))
+        progress(f"  reranker scores: {cache['hits']} from cache, {cache['misses']} computed live")
     return RunResult(run_dir, records, complete, quota_hit)
+
+
+def rerank_cache_counts(retriever: Any) -> dict[str, int] | None:
+    r = retriever
+    while r is not None:
+        own = getattr(r, "__dict__", {})
+        rr = own.get("reranker")
+        if rr is not None and hasattr(rr, "hits"):
+            return {"hits": rr.hits, "misses": rr.misses}
+        r = own.get("base")
+    return None

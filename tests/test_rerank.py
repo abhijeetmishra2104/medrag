@@ -68,3 +68,23 @@ def test_reranking_retriever_fetches_depth_and_returns_k() -> None:
     assert set(r.last_timings_ms) == {"first_stage", "rerank"}
     assert r.client == "qdrant"  # attributes of the wrapped retriever pass through
     assert rr.calls[0][1][0] == passage_text(CHUNKS[0]) == "T1 metformin and cancer"
+
+
+def test_cached_score_reranker_uses_cache_then_live_model() -> None:
+    import numpy as np
+
+    from medrag.rerank.reranker import CachedScoreReranker
+
+    k = CachedScoreReranker.key
+    calls = []
+
+    class Live:
+        def score(self, query, passages):
+            calls.append(list(passages))
+            return np.array([9.0] * len(passages), dtype=np.float32)
+
+    r = CachedScoreReranker({k("q", "a"): 1.0, k("q", "b"): 2.0}, Live)
+    assert r.score("q", ["b", "a"]).tolist() == [2.0, 1.0]
+    assert calls == []  # nothing loaded while every pair is cached
+    assert r.score("q", ["a", "new"]).tolist() == [1.0, 9.0]
+    assert calls == [["new"]] and (r.hits, r.misses) == (3, 1)
