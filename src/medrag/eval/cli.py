@@ -97,7 +97,7 @@ def main(
             fg=typer.colors.YELLOW,
         )
     should_record = record if record is not None else (result.complete and not smoke and not limit)
-    if should_record and generate:
+    if should_record:  # retrieval-only runs get "n/a" in the answer columns
         row = append_row(
             "Retrieval and answer quality (own question set)",
             "R",

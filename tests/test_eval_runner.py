@@ -163,6 +163,24 @@ def test_run_scores_retrieval_answers_abstention_and_refusal(tmp_path: Path) -> 
     assert cells[1] == "test (4)" and cells[-1] == "`cmd`"
 
 
+def test_retrieval_only_run_gets_na_answer_cells(tmp_path: Path) -> None:
+    cfg = _golden(tmp_path)
+    result = run(
+        cfg,
+        pipeline=_pipeline([]),
+        generate=False,
+        use_judge=False,
+        run_dir=tmp_path / "run",
+        progress=lambda _: None,
+    )
+    s = report.summarize(result.records)
+    meta = {"name": "toy", "split": "test", "run_dir": "r", "commit": "c", "generate": False}
+    cells = report.results_cells(s, meta, "`cmd`")
+    assert cells[0] == "toy (retrieval only)"
+    assert cells[2] != "n/a"  # recall@10 measured
+    assert cells[5:11] == ["n/a"] * 6  # context recall .. abstention: no answers
+
+
 def test_daily_quota_stops_answering_but_keeps_retrieval(tmp_path: Path) -> None:
     cfg = _golden(tmp_path)
     quota = RetryableError("groq returned HTTP 429: Rate limit reached on requests per day (RPD)")

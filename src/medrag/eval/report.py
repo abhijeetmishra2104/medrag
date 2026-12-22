@@ -285,15 +285,21 @@ def results_cells(summary: dict[str, Any], meta: dict[str, Any], command: str) -
     lat = summary["latency"]
     p95 = lat["answer_p95_ms"]
     m = summary["metrics"]
+    cites = (
+        "n/a"
+        if m["citation_precision"]["n"] == 0
+        else f"{m['citation_precision']['mean']:.3f} / {m['citation_recall']['mean']:.3f}"
+    )
+    name = meta["name"] if meta.get("generate", True) else f"{meta['name']} (retrieval only)"
     return [
-        meta["name"],
+        name,
         f"{meta['split']} ({summary['questions']})",
         _ci(summary, "recall@10"),
         _ci(summary, "ndcg@10"),
         _ci(summary, "mrr@10"),
         _ci(summary, "context_recall"),
         _ci(summary, "faithfulness"),
-        f"{m['citation_precision']['mean']:.3f} / {m['citation_recall']['mean']:.3f}",
+        cites,
         _ci(summary, "correctness"),
         _ci(summary, "abstain_right"),
         _ci(summary, "refusal_right"),

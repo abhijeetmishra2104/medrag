@@ -13,6 +13,13 @@ answerable questions (an abstention scores 0; partial = 0.5). Abstain acc.: answ
 abstained when not. Refusal acc.: personal-advice questions refused. Latency: full answer, live calls
 only, without our own rate-limiter wait. The run folder holds the per-question results and the report.
 
+Relevance labels grow when a new search method is added: every paper a new method puts in a top 10 without a
+label is judged first, with the same judge and prompt, so a method is not marked wrong for finding papers no
+earlier method found. Rows are only comparable when scored with the same labels. R1 used the labels as built
+for dense search (3,443); R2 onward use the labels after keyword and hybrid search were added (6,203), which
+is why dense retrieval scores lower in R2 than in R1: more relevant papers are known. "Retrieval only" rows
+have no answers, so the answer columns are n/a.
+
 | ID | Date | Configuration | Split (n) | Recall@10 | nDCG@10 | MRR@10 | Context recall | Faithfulness | Citation P / R | Answer correct | Abstain acc. | Refusal acc. | p95 answer latency (s) | Run | Commit | Command |
 |----|------|---------------|-----------|-----------|---------|--------|----------------|--------------|----------------|----------------|--------------|--------------|------------------------|-----|--------|---------|
 | R1 | 2026-12-22 | baseline_dense | test (142) | 0.910 [0.877, 0.941] | 0.920 [0.896, 0.944] | 0.983 [0.961, 1.000] | 0.787 [0.736, 0.836] | 0.988 [0.975, 0.997] | 1.000 / 0.885 | 0.884 [0.838, 0.926] | 0.985 [0.963, 1.000] | 0.875 [0.625, 1.000] | n/a | artifacts/eval/runs/20261222-085601_baseline_dense_test | 8237a25 | `uv run medrag eval --config baseline_dense` |
