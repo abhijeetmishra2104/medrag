@@ -1,0 +1,10 @@
+name: query_dev
+description: >-
+  Query transformations, each alone on top of the hybrid first stage (no reranker), retrieval only. Read the
+  "vs first" column: every row is one change from the hybrid row.
+rows:
+  - {label: "hybrid (weighted 0.6)", config: hybrid_weighted}
+  - {label: "+ abbreviation expansion", config: hybrid_abbrev}
+  - {label: "+ LLM rewrite", config: hybrid_rewrite}
+  - {label: "+ HyDE", config: hybrid_hyde}
+  - {label: "+ multi-query (RRF)", config: hybrid_multi}

@@ -1,0 +1,25 @@
+# Query understanding experiment on top of the hybrid first stage: HyDE: question + an LLM-written hypothetical abstract as the search text.
+# Tuned and judged on the dev split only; test is run once for the kept components.
+name: hybrid_hyde
+description: "Hybrid weighted (alpha 0.6, 100/100) + HyDE: question + an LLM-written hypothetical abstract as the search text; answer_v1 on gpt-oss-120b."
+golden: eval/golden/golden_v1.jsonl
+qrels: eval/golden/qrels_v1.jsonl
+split: dev
+retriever: hybrid
+chunk_k: 50
+depth: 20
+judge:
+  provider: nvidia
+settings:
+  retrieval:
+    hybrid:
+      method: weighted
+      alpha: 0.6
+      dense_depth: 100
+      sparse_depth: 100
+    query:
+      llm: hyde
+  llm:
+    fallback: null
+  rag:
+    trace_path: null

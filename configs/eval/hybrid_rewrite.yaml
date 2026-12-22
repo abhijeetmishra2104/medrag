@@ -1,0 +1,25 @@
+# Query understanding experiment on top of the hybrid first stage: LLM keyword rewrite of the question (qwen4-35b-a3b on NVIDIA, cached).
+# Tuned and judged on the dev split only; test is run once for the kept components.
+name: hybrid_rewrite
+description: "Hybrid weighted (alpha 0.6, 100/100) + LLM keyword rewrite of the question (qwen4-35b-a3b on NVIDIA, cached); answer_v1 on gpt-oss-120b."
+golden: eval/golden/golden_v1.jsonl
+qrels: eval/golden/qrels_v1.jsonl
+split: dev
+retriever: hybrid
+chunk_k: 50
+depth: 20
+judge:
+  provider: nvidia
+settings:
+  retrieval:
+    hybrid:
+      method: weighted
+      alpha: 0.6
+      dense_depth: 100
+      sparse_depth: 100
+    query:
+      llm: rewrite
+  llm:
+    fallback: null
+  rag:
+    trace_path: null

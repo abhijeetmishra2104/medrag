@@ -74,7 +74,21 @@ def chunk_texts(ids: set[int]) -> dict[int, str]:
     return out
 
 
-def score(models: list[str]) -> None:
+def candidate_texts(need: dict[str, list[int]]) -> dict[int, str]:
+    """Texts of every candidate chunk, read once from the chunk files and cached as JSON (about 40 MB), so
+    the scoring process does not hold the whole chunk table in memory next to the model."""
+    path = OUT / "cand_texts.json"
+    if path.exists():
+        return {int(k): v for k, v in json.loads(path.read_text()).items()}
+    texts = chunk_texts({p for ids in need.values() for p in ids})
+    OUT.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(texts))
+    return texts
+
+
+def score(models: list[str], device: str | None = None, batch_size: int = 8) -> None:
+    """Score every (question, candidate) pair per model. Progress is appended to a ``.partial.jsonl`` file,
+    so a stalled or killed run resumes where it stopped."""
     from medrag.rerank.reranker import CrossEncoderReranker
 
     stages = first_stages()
@@ -82,27 +96,47 @@ def score(models: list[str]) -> None:
     need = {
         q.id: list(dict.fromkeys(stages["hybrid"][q.id] + stages["dense"][q.id])) for q in items
     }
-    texts = chunk_texts({p for ids in need.values() for p in ids})
-    OUT.mkdir(parents=True, exist_ok=True)
+    texts = candidate_texts(need)
     for m in models:
-        reranker = CrossEncoderReranker(m)
+        import torch
+
+        partial = OUT / f"scores_{SHORT[m]}.partial.jsonl"
+        done = {}
+        if partial.exists():
+            for line in partial.read_text().splitlines():
+                r = json.loads(line)
+                done[r["id"]] = r
+        reranker = CrossEncoderReranker(m, device=device, batch_size=batch_size)
         reranker.score(items[0].question, [texts[need[items[0].id][0]]])  # warm-up
-        t0 = time.perf_counter()
+        t0, n_new = time.perf_counter(), 0
+        with partial.open("a") as f:
+            for item in items:
+                if item.id in done:
+                    continue
+                ids = need[item.id]
+                sc = reranker.score(item.question, [texts[p] for p in ids])
+                done[item.id] = {"id": item.id, "ids": ids, "scores": [float(x) for x in sc]}
+                f.write(json.dumps(done[item.id]) + "\n")
+                f.flush()
+                n_new += 1
+                if n_new % 10 == 0 and torch.backends.mps.is_available():
+                    torch.mps.empty_cache()
+                if len(done) % 25 == 0:
+                    print(
+                        f"  {SHORT[m]}: {len(done)}/{len(items)} questions, {time.perf_counter() - t0:.0f} s",
+                        flush=True,
+                    )
         arrays = {}
-        for n, item in enumerate(items, 1):
-            ids = need[item.id]
-            arrays[f"{item.id}|ids"] = np.array(ids, dtype=np.int64)
-            arrays[f"{item.id}|scores"] = reranker.score(item.question, [texts[p] for p in ids])
-            if n % 50 == 0:
-                print(
-                    f"  {SHORT[m]}: {n}/{len(items)} questions, {time.perf_counter() - t0:.0f} s",
-                    flush=True,
-                )
+        for q, r in done.items():
+            arrays[f"{q}|ids"] = np.array(r["ids"], dtype=np.int64)
+            arrays[f"{q}|scores"] = np.array(r["scores"], dtype=np.float32)
         np.savez_compressed(OUT / f"scores_{SHORT[m]}.npz", **arrays)
+        partial.unlink()
         print(
-            f"{m}: {sum(len(v) for v in need.values())} pairs in {time.perf_counter() - t0:.0f} s",
+            f"{m}: {sum(len(v) for v in need.values())} pairs, {n_new} questions scored now in {time.perf_counter() - t0:.0f} s",
             flush=True,
         )
+        del reranker
 
 
 def load_scores(short: str) -> dict[str, dict[int, float]]:
@@ -254,9 +288,11 @@ if __name__ == "__main__":
     ap.add_argument("--only")
     ap.add_argument("--split")
     ap.add_argument("--metric", default="ndcg@10")
+    ap.add_argument("--device")
+    ap.add_argument("--batch-size", type=int, default=8)
     a = ap.parse_args()
     if a.step == "score":
-        score(a.names)
+        score(a.names, a.device, a.batch_size)
     elif a.step == "unjudged":
         unjudged(a.only, a.split)
     elif a.step == "pool":
