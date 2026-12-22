@@ -93,6 +93,8 @@ def settings_for(cfg: EvalConfig, base: Settings | None = None) -> Settings:
     """The normal settings with the run's overrides merged in (nested keys merge, they do not replace)."""
     base = base or load_settings()
     merged = deep_merge(base.model_dump(), cfg.settings)
+    # The config's ``retriever`` names the search; ``settings.retrieval`` can tune it further.
+    merged.setdefault("retrieval", {})["kind"] = cfg.retriever
     return type(base).model_validate(merged)
 
 
