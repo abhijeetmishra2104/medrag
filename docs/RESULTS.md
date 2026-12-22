@@ -28,6 +28,19 @@ have no answers, so the answer columns are n/a.
 | R4 | 2026-12-22 | hybrid_rrf (retrieval only) | test (142) | 0.807 [0.760, 0.854] | 0.885 [0.858, 0.910] | 1.000 [1.000, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105722_hybrid_rrf_test | 98322af | `uv run medrag eval --config hybrid_rrf --no-generate` |
 | R5 | 2026-12-22 | hybrid_weighted (retrieval only) | test (142) | 0.823 [0.778, 0.867] | 0.894 [0.868, 0.918] | 0.995 [0.986, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105736_hybrid_weighted_test | 98322af | `uv run medrag eval --config hybrid_weighted --no-generate` |
 
+## Search latency (retriever only)
+
+Wall-clock time per query on the development laptop (Apple M3, 8 GB), including query encoding (dense) and
+fetching chunk text from Qdrant, top 10 chunks. All 236 golden questions, three rounds after one warm-up
+round (708 queries per retriever). Hybrid runs both searches in parallel threads, weighted fusion, 100
+candidates from each. `uv run python scripts/retrieval_latency.py --rounds 3`, commit 21db508.
+
+| Retriever | p50 (ms) | p95 (ms) | Max (ms) |
+|---|---|---|---|
+| dense (bge-base, Qdrant) | 29.2 | 45.3 | 96.1 |
+| BM25 (bio_nostem, memory-mapped) | 7.8 | 29.4 | 88.8 |
+| hybrid (weighted 0.6, depth 100/100) | 49.8 | 109.4 | 315.4 |
+
 ## Public benchmarks (retriever only)
 
 BEIR test splits, exact (brute-force) search over the whole benchmark corpus, title + text embedded as one
