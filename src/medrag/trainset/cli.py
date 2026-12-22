@@ -397,3 +397,50 @@ def export(
     }
     (final / "stats.json").write_text(json.dumps(stats, indent=1, default=dict))
     typer.echo(json.dumps(stats, indent=1, default=dict))
+
+
+@app.command()
+def push(
+    repo: Annotated[str, typer.Option(help="<user>/<name> on the Hugging Face Hub.")],
+    kaggle_user: Annotated[
+        str | None, typer.Option(help="Also/instead: a private Kaggle dataset.")
+    ] = None,
+    hub: Annotated[bool, typer.Option(help="Push to the Hugging Face Hub.")] = True,
+) -> None:
+    """Push data/trainset/final (parquet + card) to PRIVATE dataset repos (HF needs a write token)."""
+    import os
+    import shutil
+    import subprocess
+
+    final = OUT / "final"
+    card = Path("docs/TRAINING_DATA_CARD.md")
+    if card.exists():
+        shutil.copy2(card, final / "README.md")
+    if hub:
+        from huggingface_hub import HfApi
+
+        api = HfApi(token=os.environ.get("HF_TOKEN"))
+        api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
+        api.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(final))
+        typer.echo(f"pushed {final} -> https://huggingface.co/datasets/{repo} (private)")
+    if kaggle_user:
+        name = repo.split("/")[-1]
+        meta = {
+            "title": name,
+            "id": f"{kaggle_user}/{name}",
+            "licenses": [{"name": "other"}],
+            "description": "MedRAG fine-tuning data: synthetic queries, PubMed passages, hard negatives "
+            "(private). Source: U.S. National Library of Medicine.",
+        }
+        (final / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))
+        kaggle = str(Path(".venv/bin/kaggle"))
+        status = subprocess.run(
+            [kaggle, "datasets", "status", meta["id"]], capture_output=True, text=True
+        )
+        if status.returncode == 0 and "ready" in status.stdout.lower():
+            subprocess.run(
+                [kaggle, "datasets", "version", "-p", str(final), "-m", "update"], check=True
+            )
+        else:
+            subprocess.run([kaggle, "datasets", "create", "-p", str(final)], check=True)
+        typer.echo(f"pushed {final} -> kaggle.com/datasets/{meta['id']} (private)")
