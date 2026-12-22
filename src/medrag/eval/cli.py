@@ -561,6 +561,39 @@ def agreement(
 
 
 @app.command()
+def ablation(
+    grid: Annotated[str, typer.Option(help="A file in configs/eval/ablations/ (name or path).")],
+    split: Annotated[str, typer.Option(help="dev (choose) or test (confirm once).")] = "dev",
+    generate: Annotated[
+        bool, typer.Option(help="Also answer and judge (Groq quota); default retrieval only.")
+    ] = False,
+    record: Annotated[
+        bool, typer.Option(help="Write the table under 'Ablation summary' in docs/RESULTS.md.")
+    ] = False,
+) -> None:
+    """Run each configuration of a grid on the same questions and print the ablation table."""
+    from medrag.eval import ablation as ab
+
+    g = ab.Grid.load(grid)
+    keys = (
+        ["ndcg@10", "recall@10", "recall@20", "correctness", "citation_recall"]
+        if generate
+        else ["ndcg@10", "recall@10", "recall@20", "mrr@10"]
+    )
+    rows = ab.run_grid(g, split, generate=generate, progress=lambda m: None)
+    md = ab.table(rows, keys)
+    out = ab.write(rows, g, split, keys, _command_line())
+    typer.echo(md)
+    typer.echo(f"\nwritten to {out}")
+    if not all(r.complete for r in rows):
+        typer.secho("incomplete rows (quota or judge errors): not recorded", fg=typer.colors.YELLOW)
+        return
+    if record:
+        ab.record(md, g, split, len(rows[0].records), _command_line())
+        typer.echo("recorded in docs/RESULTS.md")
+
+
+@app.command()
 def compare(
     run_a: Annotated[Path, typer.Argument(help="Baseline run folder.")],
     run_b: Annotated[Path, typer.Argument(help="Changed run folder.")],

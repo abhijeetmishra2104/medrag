@@ -1,0 +1,191 @@
+"""Ablation runner: evaluate a list of configurations on the same questions and build one table.
+
+    uv run medrag eval ablation --grid retrieval_v1 --split dev
+    uv run medrag eval ablation --grid retrieval_v1 --split test --record
+
+A grid file (``configs/eval/ablations/<name>.yaml``) lists rows in order, each adding one component:
+
+    name: retrieval_v1
+    description: ...
+    rows:
+      - {label: "baseline (dense)", config: baseline_dense}
+      - {label: "+ hybrid", config: hybrid_weighted}
+
+Every row runs on the same questions. Each row is compared, paired, with the row before it (what this
+component added) and with the first row (total gain so far). Cached answers, judgements and LLM rewrites are
+reused, so re-running a grid only pays for what changed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from medrag.eval import report
+from medrag.eval.metrics import percentile
+from medrag.eval.results import RESULTS_PATH, fmt, git_commit
+
+GRID_DIR = Path("configs/eval/ablations")
+OUT_DIR = Path("artifacts/eval/ablations")
+SECTION = "Ablation summary"
+
+
+@dataclass
+class Grid:
+    name: str
+    description: str
+    rows: list[dict[str, str]]
+
+    @classmethod
+    def load(cls, name_or_path: str) -> Grid:
+        path = Path(name_or_path)
+        if not path.suffix:
+            path = GRID_DIR / f"{name_or_path}.yaml"
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return cls(data["name"], data.get("description", ""), list(data["rows"]))
+
+
+@dataclass
+class Row:
+    label: str
+    config: str
+    run_dir: Path
+    records: list[dict[str, Any]]
+    complete: bool
+    summary: dict[str, Any] = field(default_factory=dict)
+
+
+def run_grid(
+    grid: Grid,
+    split: str,
+    *,
+    generate: bool = False,
+    progress: Callable[[str], None] = print,
+) -> list[Row]:
+    from medrag.eval.runner import EvalConfig, run
+
+    rows: list[Row] = []
+    for spec in grid.rows:
+        cfg = EvalConfig.load(spec["config"])
+        progress(f"== {spec['label']} ({cfg.name})")
+        res = run(cfg, split=split, generate=generate, use_judge=generate, progress=progress)
+        summary = report.summarize(res.records)
+        rows.append(Row(spec["label"], cfg.name, res.run_dir, res.records, res.complete, summary))
+    return rows
+
+
+def stage_p95(records: Sequence[dict[str, Any]]) -> dict[str, float]:
+    """p95 of each recorded retrieval stage (ms), plus the whole retrieval call."""
+    stages: dict[str, list[float]] = {}
+    for r in records:
+        for k, v in (r.get("stage_ms") or {}).items():
+            stages.setdefault(k, []).append(v)
+        if "retrieval_ms" in r:
+            stages.setdefault("total", []).append(r["retrieval_ms"])
+    return {k: percentile(v, 95) for k, v in stages.items()}
+
+
+def table(rows: Sequence[Row], keys: Sequence[str]) -> str:
+    """Markdown: one line per row with each metric, its 95% interval, and the paired change against the
+    row before (Δ prev) and the first row (Δ base); * marks p < 0.05."""
+    head = [
+        "Step",
+        *keys,
+        f"Δ {keys[0]} vs previous",
+        f"Δ {keys[0]} vs first",
+        "judged@10",
+        "p95 ms",
+    ]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    base = rows[0].records
+    for i, row in enumerate(rows):
+        m = row.summary["metrics"]
+        cells = [row.label]
+        for k in keys:
+            v = m.get(k, {})
+            cells.append(
+                "n/a"
+                if not v or v["n"] == 0
+                else f"{fmt(v['mean'])} [{fmt(v['low'])}, {fmt(v['high'])}]"
+            )
+        prev = report.compare(rows[i - 1].records, row.records, keys[:1]) if i else {}
+        tot = report.compare(base, row.records, keys[:1]) if i else {}
+        cells.append(_delta(prev.get(keys[0])))
+        cells.append(_delta(tot.get(keys[0])))
+        cells.append(fmt(m.get("judged@10", {}).get("mean")))
+        cells.append(fmt(stage_p95(row.records).get("total"), 0))
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def _delta(c: dict[str, Any] | None) -> str:
+    if not c:
+        return "—"
+    star = "*" if c["p"] < 0.05 else ""
+    return f"{c['diff']:+.3f}{star} [{c['low']:+.3f}, {c['high']:+.3f}] p {c['p']:.3f}"
+
+
+def write(rows: Sequence[Row], grid: Grid, split: str, keys: Sequence[str], command: str) -> Path:
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    out = OUT_DIR / f"{stamp}_{grid.name}_{split}"
+    out.mkdir(parents=True, exist_ok=True)
+    md = table(rows, keys)
+    (out / "table.md").write_text(md + "\n", encoding="utf-8")
+    (out / "rows.json").write_text(
+        json.dumps(
+            [
+                {
+                    "label": r.label,
+                    "config": r.config,
+                    "run_dir": str(r.run_dir),
+                    "complete": r.complete,
+                    "stage_p95_ms": stage_p95(r.records),
+                    "metrics": r.summary["metrics"],
+                }
+                for r in rows
+            ],
+            indent=2,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
+    (out / "meta.json").write_text(
+        json.dumps(
+            {"grid": grid.name, "split": split, "commit": git_commit(), "command": command},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return out
+
+
+def record(
+    md: str, grid: Grid, split: str, n: int, command: str, path: Path = RESULTS_PATH
+) -> None:
+    """Put the table under ``## Ablation summary`` as a sub-section for this grid and split. Only that
+    sub-section is replaced when the same grid is recorded again; other content stays."""
+    text = path.read_text(encoding="utf-8")
+    title = f"### {grid.name} ({split} split, {n} questions)"
+    block = (
+        f"{title}\n\n{grid.description.strip()}\n\nCommand: {command} · commit `{git_commit()}` · "
+        f"{datetime.now(UTC).date().isoformat()}\n\n{md}\n"
+    )
+    start = text.index(f"## {SECTION}")
+    nxt = text.find("\n## ", start + 1)
+    nxt = len(text) if nxt < 0 else nxt
+    section = text[start:nxt]
+    pattern = re.compile(
+        rf"^### {re.escape(grid.name)} \({re.escape(split)} split.*?(?=^### |\Z)", re.M | re.S
+    )
+    if pattern.search(section):
+        section = pattern.sub(lambda _: block + "\n", section)
+    else:
+        section = section.rstrip("\n") + "\n\n" + block + "\n"
+    path.write_text(text[:start] + section + text[nxt:], encoding="utf-8")
