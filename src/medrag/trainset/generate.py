@@ -110,6 +110,24 @@ def parse_reply(reply: str) -> dict[str, str] | None:
 # --- the GPU job ---------------------------------------------------------------------------------------
 
 
+def token_batches(
+    order: list[int], lengths: list[int], max_items: int, max_tokens: int
+) -> list[list[int]]:
+    """Consecutive batches of ``order`` (sorted by length) with at most ``max_items`` prompts and at most
+    ``max_tokens`` padded prompt tokens (items x longest prompt), so long passages get smaller batches."""
+    out: list[list[int]] = []
+    cur: list[int] = []
+    for i in order:
+        longest = max([lengths[j] for j in cur] + [lengths[i]])
+        if cur and (len(cur) + 1 > max_items or (len(cur) + 1) * longest > max_tokens):
+            out.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        out.append(cur)
+    return out
+
+
 def _shards(n: int, size: int) -> list[tuple[int, int]]:
     return [(i, min(i + size, n)) for i in range(0, n, size)]
 
@@ -160,24 +178,39 @@ def run(args: argparse.Namespace) -> None:
         lengths = [len(tok(p).input_ids) for p in prompts]
         order = sorted(range(len(shard)), key=lambda i: lengths[i])
         replies: dict[int, str] = {}
-        new_tokens = 0
         torch.manual_seed(args.seed + si)
-        for k in range(0, len(order), args.batch_size):
-            idx = order[k : k + args.batch_size]
-            enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)
-            with torch.no_grad():
-                gen = model.generate(
-                    **enc,
-                    max_new_tokens=args.max_new_tokens,
-                    do_sample=args.temperature > 0,
-                    temperature=args.temperature if args.temperature > 0 else None,
-                    top_p=args.top_p if args.temperature > 0 else None,
-                    pad_token_id=tok.pad_token_id,
-                )
+        new_tokens = 0
+
+        def generate(idx: list[int]) -> None:
+            """One batch; on GPU out-of-memory, split it in half and retry each half."""
+            nonlocal new_tokens
+            enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)  # noqa: B023
+            try:
+                with torch.no_grad():
+                    gen = model.generate(
+                        **enc,
+                        max_new_tokens=args.max_new_tokens,
+                        do_sample=args.temperature > 0,
+                        temperature=args.temperature if args.temperature > 0 else None,
+                        top_p=args.top_p if args.temperature > 0 else None,
+                        pad_token_id=tok.pad_token_id,
+                    )
+            except torch.OutOfMemoryError:
+                del enc
+                torch.cuda.empty_cache()
+                if len(idx) == 1:
+                    raise
+                print(f"out of memory at batch {len(idx)}; splitting", flush=True)
+                generate(idx[: len(idx) // 2])
+                generate(idx[len(idx) // 2 :])
+                return
             tail = gen[:, enc.input_ids.shape[1] :]
             for i, seq in zip(idx, tail, strict=True):
-                replies[i] = tok.decode(seq, skip_special_tokens=True)
+                replies[i] = tok.decode(seq, skip_special_tokens=True)  # noqa: B023
                 new_tokens += int((seq != tok.pad_token_id).sum())
+
+        for idx in token_batches(order, lengths, args.batch_size, args.batch_tokens):
+            generate(idx)
         tmp = path.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8") as f:
             for i, r in enumerate(shard):
@@ -226,6 +259,9 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default="Qwen/Qwen3-4B-Instruct-2507")
     ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument(
+        "--batch-tokens", type=int, default=12_000, help="padded prompt tokens per batch"
+    )
     ap.add_argument("--shard-size", type=int, default=500)
     ap.add_argument("--max-new-tokens", type=int, default=160)
     ap.add_argument("--temperature", type=float, default=0.7)
