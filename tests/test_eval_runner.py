@@ -227,7 +227,9 @@ def test_a_failed_judge_call_makes_the_run_incomplete(tmp_path: Path) -> None:
 def test_settings_for_applies_the_configured_retriever(tmp_path: Path) -> None:
     from medrag.config import Settings
 
-    cfg = EvalConfig(name="x", retriever="hybrid", settings={"retrieval": {"hybrid": {"rrf_c": 10}}})
+    cfg = EvalConfig(
+        name="x", retriever="hybrid", settings={"retrieval": {"hybrid": {"rrf_c": 10}}}
+    )
     s = settings_for(cfg, Settings())
     assert s.retrieval.kind == "hybrid"
     assert s.retrieval.hybrid.rrf_c == 10
