@@ -1,4 +1,4 @@
-# Ablation row: hybrid + MedCPT@30 + multi-query + soft study-type filter (5 places). Not kept (see journal).
+# Ablation row: hybrid + MedCPT@30 + multi-query + soft study-type filter (5 places). Not kept: no confirmed gain (docs/RESULTS.md, Ablation summary).
 name: hybrid_medcpt_multi_soft
 description: "Hybrid + MedCPT@30 + multi-query + soft study-type filter (matching chunks up 5 places); answer_v1 on gpt-oss-120b."
 golden: eval/golden/golden_v1.jsonl

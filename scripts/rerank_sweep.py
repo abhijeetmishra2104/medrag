@@ -1,5 +1,5 @@
 # ruff: noqa: E501  (long report lines are easier to read unwrapped)
-"""Tune the reranker on the golden set's DEV split, from cached first-stage candidates (S06 sweep).
+"""Tune the reranker on the golden set's DEV split, from cached first-stage candidates (scripts/retrieval_sweep.py).
 
     uv run python scripts/rerank_sweep.py score MODEL [MODEL ...]   # re-score candidates, cache per model
     uv run python scripts/rerank_sweep.py unjudged|pool [--only PREFIXES] [--split dev|test]

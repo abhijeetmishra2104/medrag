@@ -1,4 +1,4 @@
-# Ablation row: hybrid + MedCPT@30 + multi-query (question + 3 LLM variants, RRF). Not kept (see journal).
+# Ablation row: hybrid + MedCPT@30 + multi-query (question + 3 LLM variants, RRF). Not kept: no confirmed gain (docs/RESULTS.md, Ablation summary).
 name: hybrid_medcpt_multi
 description: "Hybrid + MedCPT@30 + multi-query rewriting (qwen4-35b-a3b, 3 variants, RRF); answer_v1 on gpt-oss-120b."
 golden: eval/golden/golden_v1.jsonl
