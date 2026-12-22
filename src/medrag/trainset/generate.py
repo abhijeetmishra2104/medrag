@@ -135,7 +135,7 @@ def _shards(n: int, size: int) -> list[tuple[int, int]]:
 def run(args: argparse.Namespace) -> None:
     import pyarrow.parquet as pq
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -148,19 +148,23 @@ def run(args: argparse.Namespace) -> None:
                 shutil.copy2(f, out / f.name)
                 print("copied", f.name, flush=True)
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float16 if device == "cuda" else torch.float32
     tok = AutoTokenizer.from_pretrained(args.model)
-    tok.padding_side = "left"
-    if tok.pad_token is None:
-        tok.pad_token = tok.eos_token
-    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=dtype).to(device).eval()
-    gpu = torch.cuda.get_device_name(0) if device == "cuda" else "cpu"
-    print(f"model {args.model} on {gpu}, {len(rows)} passages", flush=True)
+    complete = _vllm(args, tok) if args.backend == "vllm" else _hf(args, tok)
+    gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
+    print(f"model {args.model} on {gpu} ({args.backend}), {len(rows)} passages", flush=True)
 
     t_start = time.time()
-    report = {"model": args.model, "gpu": gpu, "prompt_id": PROMPT_ID, "shards": []}
+    report = {
+        "model": args.model,
+        "gpu": gpu,
+        "backend": args.backend,
+        "worker": args.worker,
+        "prompt_id": PROMPT_ID,
+        "shards": [],
+    }
     for si, (a, b) in enumerate(_shards(len(rows), args.shard_size)):
+        if si % args.workers != args.worker:
+            continue
         path = out / f"queries-{si:05d}.jsonl"
         if path.exists():
             continue
@@ -176,50 +180,15 @@ def run(args: argparse.Namespace) -> None:
             for r in shard
         ]
         lengths = [len(tok(p).input_ids) for p in prompts]
-        order = sorted(range(len(shard)), key=lambda i: lengths[i])
-        replies: dict[int, str] = {}
-        torch.manual_seed(args.seed + si)
-        new_tokens = 0
-
-        def generate(idx: list[int]) -> None:
-            """One batch; on GPU out-of-memory, split it in half and retry each half."""
-            nonlocal new_tokens
-            enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)  # noqa: B023
-            try:
-                with torch.no_grad():
-                    gen = model.generate(
-                        **enc,
-                        max_new_tokens=args.max_new_tokens,
-                        do_sample=args.temperature > 0,
-                        temperature=args.temperature if args.temperature > 0 else None,
-                        top_p=args.top_p if args.temperature > 0 else None,
-                        pad_token_id=tok.pad_token_id,
-                    )
-            except torch.OutOfMemoryError:
-                del enc
-                torch.cuda.empty_cache()
-                if len(idx) == 1:
-                    raise
-                print(f"out of memory at batch {len(idx)}; splitting", flush=True)
-                generate(idx[: len(idx) // 2])
-                generate(idx[len(idx) // 2 :])
-                return
-            tail = gen[:, enc.input_ids.shape[1] :]
-            for i, seq in zip(idx, tail, strict=True):
-                replies[i] = tok.decode(seq, skip_special_tokens=True)  # noqa: B023
-                new_tokens += int((seq != tok.pad_token_id).sum())
-
-        for idx in token_batches(order, lengths, args.batch_size, args.batch_tokens):
-            generate(idx)
+        replies, new_tokens = complete(prompts, lengths, args.seed + si)
         tmp = path.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8") as f:
             for i, r in enumerate(shard):
-                parsed = parse_reply(replies[i])
                 rec = {
                     "chunk_id": r["chunk_id"],
                     "pmid": r["pmid"],
                     "reply": replies[i],
-                    "queries": parsed,
+                    "queries": parse_reply(replies[i]),
                     "prompt_tokens": lengths[i],
                     "model": args.model,
                     "prompt_id": PROMPT_ID,
@@ -241,16 +210,88 @@ def run(args: argparse.Namespace) -> None:
             f"({len(shard) / secs:.2f}/s, {new_tokens / secs:.0f} new tok/s)",
             flush=True,
         )
-    done = sorted(out.glob("queries-*.jsonl"))
-    report.update(
-        {
-            "shards_done": len(done),
-            "shards_total": len(_shards(len(rows), args.shard_size)),
-            "seconds": round(time.time() - t_start, 1),
-        }
-    )
-    (out / "report.json").write_text(json.dumps(report, indent=1))
+    report["seconds"] = round(time.time() - t_start, 1)
+    report["shards_total"] = len(_shards(len(rows), args.shard_size))
+    (out / f"report-{args.backend}-{args.worker}.json").write_text(json.dumps(report, indent=1))
     print(json.dumps({k: v for k, v in report.items() if k != "shards"}), flush=True)
+
+
+def _vllm(args: argparse.Namespace, tok):
+    """vLLM: continuous batching and paged attention, many times faster than plain generate()."""
+    from vllm import LLM, SamplingParams
+
+    llm = LLM(
+        model=args.model,
+        dtype="half",  # the T4 has no bfloat16
+        max_model_len=2048,
+        gpu_memory_utilization=0.90,
+        seed=args.seed,
+    )
+
+    def complete(prompts: list[str], lengths: list[int], seed: int) -> tuple[list[str], int]:
+        sp = SamplingParams(
+            temperature=args.temperature,
+            top_p=args.top_p if args.temperature > 0 else 1.0,
+            max_tokens=args.max_new_tokens,
+            seed=seed,
+        )
+        outs = llm.generate(prompts, sp, use_tqdm=False)
+        replies = [o.outputs[0].text for o in outs]
+        return replies, sum(len(o.outputs[0].token_ids) for o in outs)
+
+    return complete
+
+
+def _hf(args: argparse.Namespace, tok):
+    """Plain transformers generate(), batched by prompt tokens; a batch that runs out of memory is split."""
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype = torch.float16 if device == "cuda" else torch.float32
+    tok.padding_side = "left"
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    model = AutoModelForCausalLM.from_pretrained(args.model, dtype=dtype).to(device).eval()
+
+    def complete(prompts: list[str], lengths: list[int], seed: int) -> tuple[list[str], int]:
+        replies: dict[int, str] = {}
+        new_tokens = 0
+        torch.manual_seed(seed)
+
+        def generate(idx: list[int]) -> None:
+            nonlocal new_tokens
+            enc = tok([prompts[i] for i in idx], return_tensors="pt", padding=True).to(device)
+            try:
+                with torch.no_grad():
+                    gen = model.generate(
+                        **enc,
+                        max_new_tokens=args.max_new_tokens,
+                        do_sample=args.temperature > 0,
+                        temperature=args.temperature if args.temperature > 0 else None,
+                        top_p=args.top_p if args.temperature > 0 else None,
+                        pad_token_id=tok.pad_token_id,
+                    )
+            except torch.OutOfMemoryError:
+                del enc
+                torch.cuda.empty_cache()
+                if len(idx) == 1:
+                    raise
+                print(f"out of memory at batch {len(idx)}; splitting", flush=True)
+                generate(idx[: len(idx) // 2])
+                generate(idx[len(idx) // 2 :])
+                return
+            tail = gen[:, enc.input_ids.shape[1] :]
+            for i, seq in zip(idx, tail, strict=True):
+                replies[i] = tok.decode(seq, skip_special_tokens=True)
+                new_tokens += int((seq != tok.pad_token_id).sum())
+
+        order = sorted(range(len(prompts)), key=lambda i: lengths[i])
+        for idx in token_batches(order, lengths, args.batch_size, args.batch_tokens):
+            generate(idx)
+        return [replies[i] for i in range(len(prompts))], new_tokens
+
+    return complete
 
 
 def main() -> None:
@@ -270,6 +311,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--resume-from", default=None)
     ap.add_argument("--time-budget", type=float, default=0, help="seconds; 0 = no limit")
+    ap.add_argument("--backend", choices=["hf", "vllm"], default="hf")
+    ap.add_argument("--worker", type=int, default=0, help="this process takes shards i % workers")
+    ap.add_argument("--workers", type=int, default=1)
     run(ap.parse_args())
 
 
