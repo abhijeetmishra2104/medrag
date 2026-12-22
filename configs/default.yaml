@@ -43,6 +43,7 @@ llm:
       model: qwen/qwen4-35b-a3b
       api_key_name: nvidia_api_key
       requests_per_minute: 20
+      timeout_s: 240          # free-tier queueing: 57-115 s per call measured 2026-12-22
       extra_body:
         chat_template_kwargs:
           enable_thinking: false
