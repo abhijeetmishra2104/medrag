@@ -5,6 +5,8 @@ Hand labels live in ``eval/human/answer_labels_v1.jsonl``, one per (question, ex
     {"qid": "q0007", "answer_sha": "3f2a...", "correctness": "partial", "faithful": "yes",
      "labeller": "owner", "date": "2026-12-18", "run": "artifacts/eval/runs/..."}
 
+``labeller`` is a person ("owner") or, when marked ``model:<name>``, a second model standing in for one.
+
 ``answer_sha`` ties a label to the exact words judged, so a label never silently applies to a
 different answer after the pipeline changes.
 """
@@ -41,15 +43,28 @@ class HumanLabel:
     note: str = ""
 
 
-def load_human(path: Path = LABELS_PATH) -> dict[tuple[str, str], HumanLabel]:
-    """Latest label per (question, answer)."""
+def load_human(
+    path: Path = LABELS_PATH, labeller: str | None = None
+) -> dict[tuple[str, str], HumanLabel]:
+    """Latest label per (question, answer), optionally from one labeller only."""
     out: dict[tuple[str, str], HumanLabel] = {}
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 h = HumanLabel(**json.loads(line))
-                out[(h.qid, h.answer_sha)] = h
+                if labeller is None or h.labeller == labeller:
+                    out[(h.qid, h.answer_sha)] = h
     return out
+
+
+def labellers(path: Path = LABELS_PATH) -> list[str]:
+    """Everyone (or every model) that has labelled answers, in order of first appearance."""
+    seen: dict[str, None] = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                seen.setdefault(json.loads(line)["labeller"], None)
+    return list(seen)
 
 
 def save_human(label: HumanLabel, path: Path = LABELS_PATH) -> None:

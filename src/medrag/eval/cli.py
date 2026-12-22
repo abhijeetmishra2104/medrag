@@ -457,6 +457,9 @@ def agreement(
         Path | None, typer.Argument(help="Run folder (default: the latest).")
     ] = None,
     record: Annotated[bool, typer.Option(help="Append a row to docs/RESULTS.md.")] = True,
+    labeller: Annotated[
+        str, typer.Option(help="Whose labels to compare with: 'owner' or e.g. 'model:fable-5.2'.")
+    ] = "owner",
 ) -> None:
     """How often the LLM judge agrees with the hand labels (exact agreement and Cohen's kappa)."""
     from medrag.eval import human
@@ -465,9 +468,17 @@ def agreement(
     run_dir = run_dir or _latest_run(None)
     records = [json.loads(x) for x in (run_dir / "results.jsonl").read_text().splitlines()]
     meta = json.loads((run_dir / "config.json").read_text())
-    result = human.agreement(records, human.load_human())
+    labels = human.load_human(labeller=labeller)
+    if not labels:
+        raise typer.BadParameter(
+            f"no labels by {labeller!r}; labellers so far: {human.labellers() or 'none'}"
+        )
+    result = human.agreement(records, labels)
+    result["labeller"] = labeller
     (run_dir / "agreement.json").write_text(json.dumps(result, indent=2))
-    for name, r in result.items():
+    typer.echo(f"labels by: {labeller}")
+    for name in ("correctness", "faithfulness"):
+        r = result[name]
         if not r["n"]:
             typer.echo(f"{name}: no labelled answers in this run")
             continue
@@ -485,6 +496,7 @@ def agreement(
             "J",
             [
                 meta["judge"],
+                labeller,
                 "judge_correctness_v1, judge_faithfulness_v1",
                 str(run_dir),
                 str(c["n"]),

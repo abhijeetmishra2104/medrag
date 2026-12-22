@@ -42,12 +42,13 @@ counts as wrong.
 
 ## Judge agreement with hand labels
 
-The LLM judge's verdicts compared with labels a person gave the same answers without seeing the judge's
-verdict. Cells: exact agreement / Cohen's kappa / linearly weighted kappa. Correctness classes: correct,
-partial, incorrect. Faithfulness classes: yes (every claim supported), partial, no.
+The LLM judge's verdicts compared with labels given to the same answers without seeing the judge's
+verdict. "Labels by" says who labelled: `owner` is a person; `model:<name>` is a second, different model
+standing in for a person (a weaker check: it measures agreement between two models). Cells: exact
+agreement / Cohen's kappa / linearly weighted kappa. Correctness classes: correct, partial, incorrect. Faithfulness classes: yes (every claim supported), partial, no.
 
-| ID | Date | Judge | Prompts | Run | Answers | Correctness | Faithfulness | Commit | Command |
-|----|------|-------|---------|-----|---------|-------------|--------------|--------|---------|
+| ID | Date | Judge | Labels by | Prompts | Run | Answers | Correctness | Faithfulness | Commit | Command |
+|----|------|-------|-----------|---------|-----|---------|-------------|--------------|--------|---------|
 
 ## Ablation summary
 

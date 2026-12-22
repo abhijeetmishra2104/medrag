@@ -83,3 +83,14 @@ def test_judge_faithful_class() -> None:
     assert human.judge_faithful_class({"faithfulness": 0.75}) == "partial"
     assert human.judge_faithful_class({"faithfulness": 0.25}) == "no"
     assert human.judge_faithful_class({}) is None
+
+
+def test_labels_can_be_filtered_by_labeller(tmp_path: Path) -> None:
+    from medrag.eval.human import HumanLabel, labellers, load_human, save_human
+
+    path = tmp_path / "labels.jsonl"
+    save_human(HumanLabel("q1", "abc", "correct", "yes", "owner", "2026-12-22"), path)
+    save_human(HumanLabel("q1", "abc", "partial", "yes", "model:fable-5.2", "2026-12-22"), path)
+    assert load_human(path, labeller="owner")[("q1", "abc")].correctness == "correct"
+    assert load_human(path, labeller="model:fable-5.2")[("q1", "abc")].correctness == "partial"
+    assert labellers(path) == ["owner", "model:fable-5.2"]
