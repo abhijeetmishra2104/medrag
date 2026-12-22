@@ -41,10 +41,11 @@ from sentence_transformers import CrossEncoder
 src = os.path.dirname(glob.glob("/kaggle/input/**/pairs.json", recursive=True)[0])
 pairs = json.load(open(f"{src}/pairs.json"))
 texts = {int(k): v for k, v in json.load(open(f"{src}/cand_texts.json")).items()}
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 print("cuda", torch.cuda.is_available(), len(pairs), "questions", len(texts), "texts", flush=True)
 report = {}
 for model, short in MODELS.items():
-    ce = CrossEncoder(model, device="cuda", max_length=512, activation_fn=torch.nn.Identity())
+    ce = CrossEncoder(model, device=DEVICE, max_length=512, activation_fn=torch.nn.Identity())
     t0, arrays, n = time.time(), {}, 0
     for qid, q in pairs.items():
         ids = q["ids"]
@@ -61,8 +62,10 @@ for model, short in MODELS.items():
     report[short] = {"pairs": n, "seconds": round(time.time() - t0, 1)}
     print(short, report[short], flush=True)
     del ce
-    torch.cuda.empty_cache()
-json.dump({"gpu": torch.cuda.get_device_name(0), "models": report}, open("/kaggle/working/report.json", "w"))
+    if DEVICE == "cuda":
+        torch.cuda.empty_cache()
+gpu = torch.cuda.get_device_name(0) if DEVICE == "cuda" else "cpu"
+json.dump({"gpu": gpu, "models": report}, open("/kaggle/working/report.json", "w"))
 """
 
 
@@ -105,20 +108,21 @@ def upload(user: str) -> None:
         sh(KAGGLE, "datasets", "create", "-p", str(stage))  # private unless --public is passed
 
 
-def run(user: str) -> None:
-    stage = STAGE / KERNEL
+def run(user: str, cpu: bool = False) -> None:
+    kernel = KERNEL + ("-cpu" if cpu else "")
+    stage = STAGE / kernel
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
     (stage / "score.py").write_text(f"MODELS = {MODELS!r}\n{KERNEL_SCRIPT}")
     meta = {
-        "id": f"{user}/{KERNEL}",
-        "title": KERNEL,
+        "id": f"{user}/{kernel}",
+        "title": kernel,
         "code_file": "score.py",
         "language": "python",
         "kernel_type": "script",
         "is_private": True,
-        "enable_gpu": True,
-        "machine_shape": "NvidiaTeslaP100",
+        "enable_gpu": not cpu,
+        **({} if cpu else {"machine_shape": "NvidiaTeslaP100"}),
         "enable_internet": True,  # downloads the models from Hugging Face
         "dataset_sources": [f"{user}/{DATASET}"],
         "kernel_sources": [],
@@ -128,11 +132,12 @@ def run(user: str) -> None:
     sh(KAGGLE, "kernels", "push", "-p", str(stage))
 
 
-def fetch(user: str) -> None:
+def fetch(user: str, cpu: bool = False) -> None:
     tmp = STAGE / "rerank_output"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    sh(KAGGLE, "kernels", "output", f"{user}/{KERNEL}", "-p", str(tmp), "-o")
+    kernel = KERNEL + ("-cpu" if cpu else "")
+    sh(KAGGLE, "kernels", "output", f"{user}/{kernel}", "-p", str(tmp), "-o")
     report = json.loads((tmp / "report.json").read_text())
     OUT.mkdir(parents=True, exist_ok=True)
     for short in report["models"]:
@@ -150,15 +155,16 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("action", choices=["upload", "run", "status", "fetch"])
     ap.add_argument("user")
+    ap.add_argument("--cpu", action="store_true", help="CPU-only kernel (no GPU queue)")
     a = ap.parse_args()
     if a.action == "upload":
         upload(a.user)
     elif a.action == "run":
-        run(a.user)
+        run(a.user, a.cpu)
     elif a.action == "status":
-        sh(KAGGLE, "kernels", "status", f"{a.user}/{KERNEL}")
+        sh(KAGGLE, "kernels", "status", f"{a.user}/{KERNEL}" + ("-cpu" if a.cpu else ""))
     else:
-        fetch(a.user)
+        fetch(a.user, a.cpu)
 
 
 if __name__ == "__main__":
