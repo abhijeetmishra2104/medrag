@@ -241,7 +241,10 @@ class RAGPipeline:
     def _skip_reason(self, result: RAGResult) -> str | None:
         if not result.passages:
             return "retrieval returned no passages"
-        best = max(p.score for p in result.passages)
+        # The threshold is a dense cosine similarity. Hybrid and reranked results carry other scores, so
+        # read each chunk's ``similarity`` (dense cosine) when the retriever provides it.
+        sims = [c.similarity for c in result.retrieved if c.similarity is not None]
+        best = max(sims) if sims else max(p.score for p in result.passages)
         if self.config.min_score is not None and best < self.config.min_score:
             return f"best retrieval score {best:.3f} is below the threshold {self.config.min_score}"
         return None

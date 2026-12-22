@@ -56,6 +56,15 @@ class ScoredChunk:
     text: str
     metadata: dict[str, object] = field(default_factory=dict)
     """journal, year, publication_types, mesh_terms, doi, pmcid, has_erratum, chunk_index, n_chunks."""
+    similarity: float | None = None
+    """Cosine similarity between the question and this chunk from dense search, when known. ``score`` is
+    whatever the last stage ranked by (cosine, fused score, reranker score); the answer pipeline's
+    "nothing close enough, abstain" rule reads ``similarity``, which keeps one meaning across retrievers."""
+
+    @property
+    def point_id(self) -> int:
+        pmid, dash, idx = self.chunk_id.partition("-")
+        return int(pmid) * MAX_CHUNKS_PER_DOC + int(idx) if dash else int(self.chunk_id)
 
     @classmethod
     def from_payload(cls, score: float, payload: dict[str, object]) -> ScoredChunk:
@@ -148,10 +157,20 @@ class DenseRetriever:
         )
         if not with_payload:
             return [
-                ScoredChunk(str(pt.id), int(pt.id) // MAX_CHUNKS_PER_DOC, pt.score, "", "")
+                ScoredChunk(
+                    str(pt.id),
+                    int(pt.id) // MAX_CHUNKS_PER_DOC,
+                    pt.score,
+                    "",
+                    "",
+                    similarity=pt.score,
+                )
                 for pt in response.points
             ]
-        return [ScoredChunk.from_payload(pt.score, pt.payload or {}) for pt in response.points]
+        out = [ScoredChunk.from_payload(pt.score, pt.payload or {}) for pt in response.points]
+        for chunk, pt in zip(out, response.points, strict=True):
+            chunk.similarity = pt.score
+        return out
 
 
 def build_dense_retriever(settings: Settings, device: str | None = None) -> DenseRetriever:

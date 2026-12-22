@@ -118,7 +118,14 @@ class HybridRetriever:
     def search(
         self, query: str, k: int = 10, filters: SearchFilter | None = None
     ) -> list[ScoredChunk]:
-        return fetch_chunks(self.client, self.collection, self.search_ids(query, k, filters))
+        dense, sparse = self.candidates(query, filters)
+        chunks = fetch_chunks(self.client, self.collection, self.fuse(dense, sparse)[:k])
+        cosine = dict(dense)
+        for (
+            c
+        ) in chunks:  # keep the dense similarity for the abstain rule; BM25-only chunks have none
+            c.similarity = cosine.get(c.point_id)
+        return chunks
 
 
 def build_retriever(settings: Settings, device: str | None = None):

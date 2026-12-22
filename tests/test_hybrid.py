@@ -53,3 +53,18 @@ def test_hybrid_retriever_uses_depths_and_fuses() -> None:
     assert dense.calls[-1] == 7 and sparse.calls[-1] == 5
     chunks = h.search("q", 2)  # no vector store: ids only, pmid = point id // 1000
     assert [c.pmid for c in chunks] == [1, 3]
+
+
+def test_point_id_round_trip() -> None:
+    from medrag.index.retriever import ScoredChunk
+
+    assert ScoredChunk("40508859-3", 40508859, 1.0, "", "").point_id == 40508859003
+    assert ScoredChunk("40508859003", 40508859, 1.0, "", "").point_id == 40508859003
+
+
+def test_hybrid_search_keeps_dense_similarity() -> None:
+    dense = FakeIds([(1001, 0.83), (2001, 0.71)])
+    sparse = FakeIds([(3001, 12.0), (1001, 9.0)])
+    chunks = HybridRetriever(dense, sparse).search("q", 3)
+    sims = {c.pmid: c.similarity for c in chunks}
+    assert sims == {1: 0.83, 2: 0.71, 3: None}  # chunk 3 came only from BM25

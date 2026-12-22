@@ -136,6 +136,17 @@ def test_score_threshold_abstains_without_calling_the_model(tmp_path: Path) -> N
     assert provider.calls == []
 
 
+def test_threshold_reads_dense_similarity_not_fused_score(tmp_path: Path) -> None:
+    import dataclasses
+
+    # A hybrid/reranked retriever: ranking scores near 1.0, but the dense cosine is low -> still abstain.
+    fused = [dataclasses.replace(c, score=0.99, similarity=0.41) for c in CHUNKS]
+    pipeline, provider, _ = make(["unused"], tmp_path, chunks=fused, min_score=0.6)
+    result = pipeline.answer("Q?")
+    assert result.status == "insufficient_evidence"
+    assert "0.410" in (result.abstain_reason or "") and provider.calls == []
+
+
 def test_reply_cut_off_at_max_tokens_is_an_issue(tmp_path: Path) -> None:
     cut = LLMResponse("Metformin lowered [1", "fake", "m1", finish_reason="length")
     pipeline, _, _ = make([cut], tmp_path)
