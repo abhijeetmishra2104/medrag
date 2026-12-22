@@ -12,6 +12,8 @@ judge:
   provider: nvidia
 settings:
   retrieval:
+    rerank:
+      enabled: false   # this row has no reranker, whatever the default config says
     hybrid:
       method: weighted
       alpha: 0.6

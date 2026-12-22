@@ -11,6 +11,8 @@ judge:
   provider: nvidia      # Nemotron 3 Ultra: a different family from the writer (Gemini) and the answerer
 settings:
   retrieval:
+    rerank:
+      enabled: false   # this row has no reranker, whatever the default config says
     hybrid:
       method: rrf
       rrf_c: 60

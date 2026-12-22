@@ -11,6 +11,9 @@ depth: 20               # papers in that ranking
 judge:
   provider: nvidia      # Nemotron 3 Ultra: a different family from the writer (Gemini) and the answerer
 settings:
+  retrieval:
+    rerank:
+      enabled: false   # this row has no reranker, whatever the default config says
   llm:
     fallback: null      # one model answers every question; a Groq outage must not mix in another model
   rag:

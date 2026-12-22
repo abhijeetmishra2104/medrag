@@ -268,3 +268,16 @@ def test_stage_timings_walk_the_wrapper_chain() -> None:
 
     assert stage_timings(Outer(Inner())) == {"first_stage": 40.0, "rerank": 200.0, "rewrite": 3.0}
     assert stage_timings(object()) == {}
+
+
+def test_eval_configs_pin_their_reranker_whatever_the_default() -> None:
+    """Changing the default pipeline must not change what an old evaluation row measured."""
+    import yaml
+
+    from medrag.eval.runner import CONFIG_DIR, EvalConfig, settings_for
+
+    for path in sorted(CONFIG_DIR.glob("*.yaml")):
+        data = yaml.safe_load(path.read_text())
+        assert "rerank" in data["settings"]["retrieval"], f"{path.name} must say whether it reranks"
+        r = settings_for(EvalConfig.load(path.stem)).retrieval.rerank
+        assert r.enabled == ("medcpt" in path.stem), path.name

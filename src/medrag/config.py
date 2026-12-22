@@ -200,8 +200,8 @@ class RerankSettings(BaseModel):
     """Cross-encoder reranking of the first stage's top ``depth`` chunks (off unless ``enabled``)."""
 
     enabled: bool = False
-    model: str = "BAAI/bge-reranker-base"
-    depth: int = Field(default=50, gt=0)
+    model: str = "ncbi/MedCPT-Cross-Encoder"
+    depth: int = Field(default=30, gt=0)
     """How many first-stage candidates the reranker reads."""
     device: str | None = None
     batch_size: int = Field(default=16, gt=0)
