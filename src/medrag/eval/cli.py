@@ -573,6 +573,10 @@ def ablation(
     reuse: Annotated[
         bool, typer.Option(help="Use each row's latest complete run folder instead of running it.")
     ] = False,
+    latency: Annotated[
+        bool,
+        typer.Option(help="Add the p95 retrieval time of these runs (off when runs used caches)."),
+    ] = True,
 ) -> None:
     """Run each configuration of a grid on the same questions and print the ablation table."""
     from medrag.eval import ablation as ab
@@ -581,10 +585,11 @@ def ablation(
     keys = (
         ["ndcg@10", "recall@10", "recall@20", "correctness", "citation_recall"]
         if generate
-        else ["ndcg@10", "recall@10", "recall@20", "mrr@10"]
+        else ["ndcg@10", "recall@10", "recall@20"]
     )
     rows = ab.run_grid(g, split, generate=generate, reuse=reuse, progress=lambda m: None)
-    md = ab.table(rows, keys)
+    delta_keys = ["ndcg@10", "recall@20"] + (["correctness"] if generate else [])
+    md = ab.table(rows, keys, delta_keys, latency=latency)
     out = ab.write(rows, g, split, keys, _command_line())
     typer.echo(md)
     typer.echo(f"\nwritten to {out}")

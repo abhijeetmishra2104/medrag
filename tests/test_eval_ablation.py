@@ -29,11 +29,14 @@ def _row(label: str, ndcg: list[float], ms: float) -> Row:
 
 def test_table_has_one_line_per_row_and_paired_deltas() -> None:
     rows = [_row("base", [0.5] * 20, 30), _row("+rerank", [0.7] * 20, 230)]
-    md = table(rows, ["ndcg@10", "recall@10"]).splitlines()
-    assert md[0].startswith("| Step | ndcg@10 | recall@10 | Δ ndcg@10 vs previous")
+    md = table(rows, ["ndcg@10", "recall@10"], ["ndcg@10", "recall@10"]).splitlines()
+    assert md[0].startswith(
+        "| Step | ndcg@10 | recall@10 | Δ ndcg@10 vs previous | Δ ndcg@10 vs first"
+    )
     assert len(md) == 4
     assert md[2].split("|")[4].strip() == "—"
     assert "+0.200*" in md[3] and md[3].rstrip(" |").endswith("230")
+    assert "p95" not in table(rows, ["ndcg@10"], latency=False)
 
 
 def test_stage_p95() -> None:

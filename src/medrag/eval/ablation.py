@@ -139,17 +139,22 @@ def stage_p95(records: Sequence[dict[str, Any]]) -> dict[str, float]:
     return {k: percentile(v, 95) for k, v in stages.items()}
 
 
-def table(rows: Sequence[Row], keys: Sequence[str]) -> str:
-    """Markdown: one line per row with each metric, its 95% interval, and the paired change against the
-    row before (Δ prev) and the first row (Δ base); * marks p < 0.05."""
-    head = [
-        "Step",
-        *keys,
-        f"Δ {keys[0]} vs previous",
-        f"Δ {keys[0]} vs first",
-        "judged@10",
-        "p95 ms",
-    ]
+def table(
+    rows: Sequence[Row],
+    keys: Sequence[str],
+    delta_keys: Sequence[str] | None = None,
+    latency: bool = True,
+) -> str:
+    """Markdown: one line per row with each metric and its 95% interval, then for each of ``delta_keys``
+    the paired change against the row before and against the first row (* marks p < 0.05).
+    ``latency`` adds the p95 of the whole retrieval call as measured in these runs."""
+    delta_keys = list(delta_keys or keys[:1])
+    head = ["Step", *keys]
+    for k in delta_keys:
+        head += [f"Δ {k} vs previous", f"Δ {k} vs first"]
+    head.append("judged@10")
+    if latency:
+        head.append("p95 ms")
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     base = rows[0].records
     for i, row in enumerate(rows):
@@ -162,12 +167,14 @@ def table(rows: Sequence[Row], keys: Sequence[str]) -> str:
                 if not v or v["n"] == 0
                 else f"{fmt(v['mean'])} [{fmt(v['low'])}, {fmt(v['high'])}]"
             )
-        prev = report.compare(rows[i - 1].records, row.records, keys[:1]) if i else {}
-        tot = report.compare(base, row.records, keys[:1]) if i else {}
-        cells.append(_delta(prev.get(keys[0])))
-        cells.append(_delta(tot.get(keys[0])))
+        prev = report.compare(rows[i - 1].records, row.records, delta_keys) if i else {}
+        tot = report.compare(base, row.records, delta_keys) if i else {}
+        for k in delta_keys:
+            cells.append(_delta(prev.get(k)))
+            cells.append(_delta(tot.get(k)) if i > 1 else ("—" if i == 0 else "same"))
         cells.append(fmt(m.get("judged@10", {}).get("mean")))
-        cells.append(fmt(stage_p95(row.records).get("total"), 0))
+        if latency:
+            cells.append(fmt(stage_p95(row.records).get("total"), 0))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
