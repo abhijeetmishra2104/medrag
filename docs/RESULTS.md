@@ -95,6 +95,35 @@ agreement / Cohen's kappa / linearly weighted kappa. Correctness classes: correc
 |----|------|-------|-----------|---------|-----|---------|-------------|--------------|--------|---------|
 | J1 | 2026-12-22 | nvidia/nvidia/nemotron-3-ultra-550b-a55b | model:fable-5.2 | judge_correctness_v1, judge_faithfulness_v1 | artifacts/eval/runs/20261222-085601_baseline_dense_test | 50 | 0.920 / 0.841 / 0.848 | 0.880 / 0.440 / 0.440 | 840bfa0 | `uv run medrag eval agreement --labeller model:fable-5.2` |
 
+## Reranker choice (dev split)
+
+Cross-encoders re-score the first N chunks of a first stage (100 candidates), dev split, 70 answerable
+questions; every paper a setting put in a top 10 was labelled first (631 new labels). Scores computed once per
+model on a Kaggle T4 (30,539 pairs per model: MiniLM 171 s, MedCPT 894 s, bge-reranker-base 963 s) and the
+rankings built from them: `uv run python scripts/rerank_sweep.py table`. Laptop time is for N chunks of one
+question (Apple M3 MPS, 20 questions, `scripts/rerank_sweep.py latency`).
+
+| First stage | Reranker @N | nDCG@10 | recall@10 | recall@20 | laptop p50 / p95 (ms) |
+|---|---|---|---|---|---|
+| dense | none | 0.803 | 0.619 | 0.738 | |
+| dense | MedCPT @30 | 0.842 | 0.678 | 0.773 | 2,016 / 2,194 |
+| dense | MedCPT @50 | 0.842 | 0.690 | 0.784 | 3,451 / 3,789 |
+| hybrid | none | 0.835 | 0.662 | 0.761 | |
+| hybrid | MedCPT @10 | 0.837 | 0.662 | 0.761 | 661 / 759 |
+| hybrid | MedCPT @20 | 0.842 | 0.684 | 0.761 | 1,278 / 1,418 |
+| hybrid | MedCPT @30 | 0.846 | 0.698 | 0.791 | 2,016 / 2,194 |
+| hybrid | MedCPT @50 | 0.844 | 0.699 | 0.794 | 3,451 / 3,789 |
+| hybrid | MedCPT @100 | 0.838 | 0.695 | 0.787 | |
+| hybrid | bge-reranker-base @30 | 0.813 | 0.652 | 0.771 | |
+| hybrid | bge-reranker-base @50 | 0.796 | 0.634 | 0.751 | |
+| hybrid | MiniLM-L6 @30 | 0.800 | 0.640 | 0.744 | 367 / 424 |
+| hybrid | MiniLM-L6 @50 | 0.784 | 0.618 | 0.731 | 627 / 720 |
+
+Paired against the same first stage without a reranker: dense + MedCPT @30 nDCG@10 +0.039 [+0.008, +0.077]
+p 0.016; hybrid + MedCPT @30 recall@20 +0.029 [+0.005, +0.055] p 0.023 (nDCG@10 +0.011, p 0.28); hybrid +
+bge @50 nDCG@10 −0.039 [−0.065, −0.014] p 0.004; hybrid + MiniLM @50 −0.051 [−0.076, −0.027] p < 0.001.
+MedCPT @30 vs @50: −0.002, p 0.75. Chosen: MedCPT, N = 30.
+
 ## Ablation summary
 
 What each component added over the baseline.
@@ -136,6 +165,32 @@ The soft filter changes nothing on this split: the study-type rules fire on only
 
 With MedCPT at 30 chunks on this laptop, the reranker is the slowest local step (about 65 ms per chunk);
 query rewriting through a free hosted model is slower by a factor of about 30 and is not used.
+
+### query_dev (dev split, 94 questions)
+
+Query transformations, each alone on top of the hybrid first stage (no reranker), retrieval only. Read the "vs first" column: every row is one change from the hybrid row.
+
+Command: `uv run medrag eval ablation --grid query_dev --split dev --reuse --no-latency --record` · commit `1f08a7e` · 2026-12-22
+
+| Step | ndcg@10 | recall@10 | recall@20 | Δ ndcg@10 vs previous | Δ ndcg@10 vs first | Δ recall@20 vs previous | Δ recall@20 vs first | judged@10 |
+|---|---|---|---|---|---|---|---|---|
+| hybrid (weighted 0.6) | 0.835 [0.801, 0.869] | 0.662 [0.594, 0.734] | 0.761 [0.704, 0.820] | — | — | — | — | 1.000 |
+| + abbreviation expansion | 0.834 [0.800, 0.868] | 0.670 [0.601, 0.741] | 0.754 [0.695, 0.812] | -0.001 [-0.012, +0.009] p 0.832 | same | -0.008 [-0.027, +0.008] p 0.483 | same | 1.000 |
+| + LLM rewrite | 0.804 [0.756, 0.850] | 0.652 [0.578, 0.726] | 0.767 [0.710, 0.824] | -0.029 [-0.077, +0.012] p 0.221 | -0.030 [-0.078, +0.011] p 0.199 | +0.014 [-0.022, +0.052] p 0.495 | +0.006 [-0.029, +0.044] p 0.761 | 1.000 |
+| + HyDE | 0.801 [0.755, 0.846] | 0.639 [0.564, 0.716] | 0.723 [0.658, 0.788] | -0.003 [-0.035, +0.033] p 0.872 | -0.033 [-0.074, +0.002] p 0.077 | -0.044* [-0.090, -0.004] p 0.045 | -0.038 [-0.091, +0.012] p 0.145 | 0.999 |
+| + multi-query (RRF) | 0.840 [0.803, 0.874] | 0.672 [0.600, 0.743] | 0.803 [0.752, 0.853] | +0.039* [+0.012, +0.066] p 0.007 | +0.005 [-0.024, +0.031] p 0.733 | +0.080* [+0.041, +0.125] p 0.000 | +0.042* [+0.009, +0.079] p 0.021 | 1.000 |
+
+### evidence_dev (dev split, 94 questions)
+
+Evidence-aware ordering on top of the hybrid first stage (no reranker), retrieval only: chunks of systematic reviews, meta-analyses and randomized trials move up N places. Every row is one change from the hybrid row.
+
+Command: `uv run medrag eval ablation --grid evidence_dev --split dev --reuse --no-latency --record` · commit `1f08a7e` · 2026-12-22
+
+| Step | ndcg@10 | recall@10 | recall@20 | Δ ndcg@10 vs previous | Δ ndcg@10 vs first | Δ recall@20 vs previous | Δ recall@20 vs first | judged@10 |
+|---|---|---|---|---|---|---|---|---|
+| hybrid (weighted 0.6) | 0.835 [0.801, 0.869] | 0.662 [0.594, 0.734] | 0.761 [0.704, 0.820] | — | — | — | — | 1.000 |
+| + evidence ordering, 3 places | 0.806 [0.770, 0.841] | 0.662 [0.593, 0.734] | 0.761 [0.704, 0.820] | -0.029* [-0.054, -0.007] p 0.009 | same | +0.000 [+0.000, +0.000] p 1.000 | same | 1.000 |
+| + evidence ordering, 5 places | 0.785 [0.746, 0.823] | 0.658 [0.588, 0.730] | 0.762 [0.704, 0.820] | -0.021* [-0.037, -0.007] p 0.001 | -0.050* [-0.078, -0.024] p 0.000 | +0.000 [+0.000, +0.001] p 1.000 | +0.000 [+0.000, +0.001] p 1.000 | 1.000 |
 
 
 ## Local language model speed (Apple M3, 8 GB RAM)
