@@ -183,7 +183,7 @@ class SparseSettings(BaseModel):
 
     index_dir: Path = Path("data/bm25")
     """One sub-folder per tokenizer variant."""
-    variant: Literal["plain", "stem", "bio_nostem", "bio"] = "bio"
+    variant: Literal["plain", "stem", "bio_nostem", "bio"] = "bio_nostem"
     k1: float = Field(default=1.2, ge=0)
     b: float = Field(default=0.75, ge=0, le=1)
 

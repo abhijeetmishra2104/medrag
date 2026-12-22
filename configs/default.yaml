@@ -102,7 +102,7 @@ retrieval:
   kind: dense                 # dense | bm25 | hybrid (the answer pipeline's search)
   sparse:
     index_dir: data/bm25      # one sub-folder per tokenizer variant (medrag bm25-index)
-    variant: bio              # plain | stem | bio_nostem | bio
+    variant: bio_nostem       # plain | stem | bio_nostem | bio (chosen on the dev split)
     k1: 1.2
     b: 0.75
   hybrid:

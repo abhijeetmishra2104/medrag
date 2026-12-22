@@ -157,11 +157,20 @@ def pooled_items():
     ]
 
 
-def unjudged(pool_depth: int = 10) -> dict[str, list[int]]:
+def unjudged(
+    pool_depth: int = 10, only: str | None = None, split: str | None = None
+) -> dict[str, list[int]]:
+    """Unlabelled papers in some setting's top ``pool_depth``. ``only``: setting-name prefix(es), comma
+    separated (e.g. ``bm25:bio:,rrf:``); ``split``: dev or test (default both)."""
     ranks = methods(load_cands())
+    if only:
+        prefixes = tuple(only.split(","))
+        ranks = {n: r for n, r in ranks.items() if n.startswith(prefixes) or n == "dense"}
     qrels = load_qrels(QRELS)
     need: dict[str, set[int]] = defaultdict(set)
     for item in pooled_items():
+        if split and item.split != split:
+            continue
         have = qrels.get(item.id, {})
         for per_q in ranks.values():
             need[item.id].update(p for p in per_q.get(item.id, [])[:pool_depth] if p not in have)
@@ -173,15 +182,18 @@ def unjudged(pool_depth: int = 10) -> dict[str, list[int]]:
     return out
 
 
-def pool() -> None:
+def pool(only: str | None = None, split: str | None = None) -> None:
     from medrag.config import load_settings
     from medrag.eval.golden import append_labels, load_labels, to_qrels
     from medrag.eval.judge import Judge
     from medrag.eval.pool import label_missing
     from medrag.llm import build_client
 
-    todo = unjudged()
+    todo = unjudged(only=only, split=split)
     settings = load_settings()
+    settings.llm.providers[
+        "nvidia"
+    ].requests_per_minute = 15  # 30/min gives HTTP 429 on long prompts
     judge = Judge(build_client(settings, "nvidia", with_fallback=False))
     qrels = to_qrels(load_labels(QRELS))
     done = 0
@@ -194,7 +206,7 @@ def pool() -> None:
             print(f"  {done} judge calls", flush=True)
 
     items = [i for i in pooled_items() if i.id in todo]
-    _, stats = label_missing(items, todo, qrels, judge, settings.index.chunks_dir.parent / "corpus",
+    _, stats = label_missing(items, todo, qrels, judge, Path("data/corpus"),
                              on_labels=save)  # fmt: skip
     print(f"judge: {stats}")
 
@@ -234,11 +246,16 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("step", choices=["candidates", "unjudged", "pool", "score", "choose"])
     ap.add_argument("name", nargs="?")
-    ap.add_argument("--split", default="dev")
+    ap.add_argument("--split", default=None, help="dev or test (score: dev only)")
+    ap.add_argument("--only", default=None, help="setting-name prefixes, comma separated")
     a = ap.parse_args()
     if a.step == "choose":
         choose(a.name)
+    elif a.step == "candidates":
+        candidates()
+    elif a.step == "unjudged":
+        unjudged(only=a.only, split=a.split)
+    elif a.step == "pool":
+        pool(only=a.only, split=a.split)
     else:
-        {"candidates": candidates, "unjudged": unjudged, "pool": pool}.get(
-            a.step, lambda: score(a.split)
-        )()
+        score(a.split or "dev")
