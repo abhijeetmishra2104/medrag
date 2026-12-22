@@ -1,0 +1,31 @@
+# Ablation row: hybrid + MedCPT@30 + multi-query + soft study-type filter (5 places). Not kept (see journal).
+name: hybrid_medcpt_multi_soft
+description: "Hybrid + MedCPT@30 + multi-query + soft study-type filter (matching chunks up 5 places); answer_v1 on gpt-oss-120b."
+golden: eval/golden/golden_v1.jsonl
+qrels: eval/golden/qrels_v1.jsonl
+split: test             # reported numbers come from test; tune on dev only
+retriever: hybrid
+chunk_k: 50             # chunks fetched to rank papers for the retrieval metrics
+depth: 20               # papers in that ranking
+judge:
+  provider: nvidia      # Nemotron 3 Ultra: a different family from the writer (Gemini) and the answerer
+settings:
+  retrieval:
+    hybrid:
+      method: weighted
+      alpha: 0.6
+      dense_depth: 100
+      sparse_depth: 100
+    query:
+      llm: multi
+    rerank:
+      enabled: true
+      model: ncbi/MedCPT-Cross-Encoder
+      depth: 30
+    metadata:
+      filters: soft
+      boost: 5
+  llm:
+    fallback: null      # one model answers every question; a Groq outage must not mix in another model
+  rag:
+    trace_path: null    # the run folder keeps the per-question records

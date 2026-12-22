@@ -1,0 +1,11 @@
+name: retrieval_v1
+description: >-
+  Retrieval only. Each row adds one component to the row above. Model, depth, fusion weight and query settings
+  were chosen on the dev split; this table is the one-time test confirmation. Rows marked "not kept" are shown
+  so the table includes what did not help.
+rows:
+  - {label: "baseline: dense (bge-base)", config: baseline_dense}
+  - {label: "+ hybrid (BM25, weighted 0.6)", config: hybrid_weighted}
+  - {label: "+ MedCPT rerank @30", config: hybrid_medcpt}
+  - {label: "+ multi-query rewriting (not kept)", config: hybrid_medcpt_multi}
+  - {label: "+ soft study-type filter (not kept)", config: hybrid_medcpt_multi_soft}

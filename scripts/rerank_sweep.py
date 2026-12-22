@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -254,7 +255,7 @@ def compare(a: str, bs: list[str], metric: str) -> None:
               f"[{c.diff.low:+.4f}, {c.diff.high:+.4f}] p={c.p_value:.4f} better {c.wins} / worse {c.losses}")  # fmt: skip
 
 
-def latency(models: list[str], n_questions: int = 60) -> None:
+def latency(models: list[str], n_questions: int = 60, depths: tuple[int, ...] = DEPTHS) -> None:
     """Reranking time per query at each depth, on real hybrid candidates (texts already in memory)."""
     from medrag.rerank.reranker import CrossEncoderReranker
 
@@ -266,15 +267,21 @@ def latency(models: list[str], n_questions: int = 60) -> None:
         r = CrossEncoderReranker(m)
         for i in items[:5]:
             r.score(i.question, [texts[p] for p in stages["hybrid"][i.id][:20]])
-        for d in DEPTHS:
+        for d in depths:
             times = []
             for i in items:
                 t0 = time.perf_counter()
                 r.score(i.question, [texts[p] for p in stages["hybrid"][i.id][:d]])
                 times.append(1000 * (time.perf_counter() - t0))
             times.sort()
+            free = (
+                subprocess.run(["memory_pressure"], capture_output=True, text=True)
+                .stdout.strip()
+                .splitlines()[-1]
+            )
             out[f"{SHORT[m]}@{d}"] = {"p50_ms": round(statistics.median(times), 1),
-                                      "p95_ms": round(times[round(0.95 * (len(times) - 1))], 1)}  # fmt: skip
+                                      "p95_ms": round(times[round(0.95 * (len(times) - 1))], 1),
+                                      "n": len(times), "device": r.device, "memory": free.split(": ")[-1] + " free"}  # fmt: skip
             print(SHORT[m], d, out[f"{SHORT[m]}@{d}"], flush=True)
     path = OUT / "rerank_latency.json"
     old = json.loads(path.read_text()) if path.exists() else {}
@@ -290,6 +297,8 @@ if __name__ == "__main__":
     ap.add_argument("--metric", default="ndcg@10")
     ap.add_argument("--device")
     ap.add_argument("--batch-size", type=int, default=8)
+    ap.add_argument("--n", type=int, default=60)
+    ap.add_argument("--depths", default=",".join(map(str, DEPTHS)))
     a = ap.parse_args()
     if a.step == "score":
         score(a.names, a.device, a.batch_size)
@@ -302,4 +311,4 @@ if __name__ == "__main__":
     elif a.step == "compare":
         compare(a.names[0], a.names[1:], a.metric)
     else:
-        latency(a.names)
+        latency(a.names, a.n, tuple(int(x) for x in a.depths.split(",")))
