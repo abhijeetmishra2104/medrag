@@ -28,6 +28,9 @@ check: small differences come from text joining, truncation and tie handling.
 | B1 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | nfcorpus | 323 | 3,633 | 0.374 | 0.178 | 0.337 | 0.564 | 1716781-dirty | `uv run medrag eval beir nfcorpus scifact --device mps` |
 | B2 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | scifact | 300 | 5,183 | 0.740 | 0.874 | 0.967 | 0.703 | 13b6bcd-dirty | `uv run medrag eval beir scifact --device mps` |
 | B3 | 2026-12-17 | BAAI/bge-base-en-v1.5 (dense, exact) | trec-covid | 50 | 171,332 | 0.779 | 0.022 | 0.141 | 0.918 | 7ce9507 | `uv run medrag eval beir trec-covid --device mps` |
+| B4 | 2026-12-22 | BM25 bio_nostem (k1 1.2, b 0.75) | nfcorpus | 323 | 3,633 | 0.308 | 0.146 | 0.234 | 0.515 | 5eecbb9-dirty | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever bm25` |
+| B5 | 2026-12-22 | BM25 bio_nostem (k1 1.2, b 0.75) | scifact | 300 | 5,183 | 0.673 | 0.799 | 0.893 | 0.640 | 5eecbb9-dirty | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever bm25` |
+| B6 | 2026-12-22 | BM25 bio_nostem (k1 1.2, b 0.75) | trec-covid | 50 | 171,332 | 0.599 | 0.016 | 0.114 | 0.815 | e095683-dirty | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever bm25` |
 
 ## PubMedQA (answer accuracy)
 
