@@ -1,0 +1,17 @@
+# Keyword search only (BM25, biomedical tokenizer without stemming, k1 1.2, b 0.75), same answer setup as
+# baseline_dense. Everything not listed here comes from configs/default.yaml.
+name: bm25
+description: BM25 (bio_nostem tokenizer, k1 1.2, b 0.75), 6 papers, answer_v1 on gpt-oss-120b, no fallback.
+golden: eval/golden/golden_v1.jsonl
+qrels: eval/golden/qrels_v1.jsonl
+split: test             # reported numbers come from test; tune on dev only
+retriever: bm25
+chunk_k: 50             # chunks fetched to rank papers for the retrieval metrics
+depth: 20               # papers in that ranking
+judge:
+  provider: nvidia      # Nemotron 3 Ultra: a different family from the writer (Gemini) and the answerer
+settings:
+  llm:
+    fallback: null      # one model answers every question; a Groq outage must not mix in another model
+  rag:
+    trace_path: null    # the run folder keeps the per-question records

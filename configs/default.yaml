@@ -106,11 +106,11 @@ retrieval:
     k1: 1.2
     b: 0.75
   hybrid:
-    method: rrf               # rrf | weighted
+    method: weighted          # rrf | weighted (chosen on the dev split)
     dense_depth: 100          # candidates from each system before fusion
     sparse_depth: 100
-    rrf_c: 60
-    alpha: 0.5                # weighted only: dense share
+    rrf_c: 60                 # rrf only
+    alpha: 0.6                # weighted only: dense share of the min-max normalised scores
 
 rag:
   retrieve_k: 20              # chunks fetched; chunks of one paper are merged into one passage

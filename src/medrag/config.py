@@ -189,11 +189,11 @@ class SparseSettings(BaseModel):
 
 
 class HybridSettings(BaseModel):
-    method: Literal["rrf", "weighted"] = "rrf"
+    method: Literal["rrf", "weighted"] = "weighted"
     dense_depth: int = Field(default=100, gt=0)
     sparse_depth: int = Field(default=100, gt=0)
     rrf_c: float = Field(default=60.0, gt=0)
-    alpha: float = Field(default=0.5, ge=0, le=1)
+    alpha: float = Field(default=0.6, ge=0, le=1)
 
 
 class RetrievalSettings(BaseModel):
