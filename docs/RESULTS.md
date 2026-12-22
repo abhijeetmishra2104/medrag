@@ -99,6 +99,45 @@ agreement / Cohen's kappa / linearly weighted kappa. Correctness classes: correc
 
 What each component added over the baseline.
 
+### retrieval_v1 (test split, 142 questions)
+
+Retrieval only. Each row adds one component to the row above. Model, depth, fusion weight and query settings were chosen on the dev split; this table is the one-time test confirmation. Rows marked "not kept" are shown so the table includes what did not help.
+
+Command: `uv run medrag eval ablation --grid retrieval_v1 --split test --reuse --no-latency --record` · commit `94d5e1c` · 2026-12-22
+
+| Step | ndcg@10 | recall@10 | recall@20 | Δ ndcg@10 vs previous | Δ ndcg@10 vs first | Δ recall@20 vs previous | Δ recall@20 vs first | judged@10 |
+|---|---|---|---|---|---|---|---|---|
+| baseline: dense (bge-base) | 0.878 [0.847, 0.907] | 0.796 [0.747, 0.844] | 0.860 [0.823, 0.896] | — | — | — | — | 1.000 |
+| + hybrid (BM25, weighted 0.6) | 0.883 [0.856, 0.909] | 0.797 [0.750, 0.845] | 0.886 [0.853, 0.918] | +0.005 [-0.006, +0.016] p 0.410 | same | +0.026* [+0.007, +0.047] p 0.010 | same | 1.000 |
+| + MedCPT rerank @30 | 0.892 [0.868, 0.917] | 0.824 [0.780, 0.866] | 0.904 [0.873, 0.932] | +0.010 [-0.004, +0.023] p 0.162 | +0.014 [-0.004, +0.034] p 0.137 | +0.017 [+0.001, +0.036] p 0.051 | +0.043* [+0.021, +0.068] p 0.000 | 1.000 |
+| + multi-query rewriting (not kept) | 0.895 [0.870, 0.918] | 0.828 [0.783, 0.870] | 0.903 [0.870, 0.934] | +0.002 [-0.003, +0.008] p 0.497 | +0.017 [-0.002, +0.035] p 0.079 | -0.001 [-0.013, +0.010] p 0.867 | +0.042* [+0.018, +0.068] p 0.001 | 1.000 |
+| + soft study-type filter (not kept) | 0.894 [0.870, 0.918] | 0.828 [0.783, 0.870] | 0.903 [0.870, 0.934] | -0.000 [-0.000, +0.000] p 1.000 | +0.016 [-0.002, +0.035] p 0.080 | +0.000 [+0.000, +0.000] p 1.000 | +0.042* [+0.018, +0.068] p 0.001 | 1.000 |
+
+Notes. 108 answerable test questions carry the retrieval metrics; every paper any row put in a top 10 was
+labelled first (judged@10 = 1.000). Reranker scores for the MedCPT rows were computed on a Kaggle T4 and
+looked up by these runs (`retrieval.rerank.score_cache`; 0 of 4,260 pairs missing for the MedCPT row, 147
+scored live for the multi-query rows); the same model scored on the laptop gave identical rankings (largest
+score difference 6.9e-6 for MiniLM across 30,539 pairs). Multi-query reads LLM rewrites from the cache.
+Because of those caches, the time column is left out here; measured times per stage are in the next table.
+The soft filter changes nothing on this split: the study-type rules fire on only a few test questions
+(effect on 24 study-type questions: `scripts/filter_eval.py report`).
+
+### Time per stage (Apple M3, 8 GB, measured separately)
+
+| Stage | p50 (ms) | p95 (ms) | Measured by |
+|---|---|---|---|
+| Hybrid first stage (dense + BM25, top 10) | 49.8 | 109.4 | Search latency table above (708 queries) |
+| MedCPT rerank, 10 chunks | 661 | 759 | `scripts/rerank_sweep.py latency`, 20 questions, MPS, 37% memory free |
+| MedCPT rerank, 30 chunks | 2,016 | 2,194 | same run, 24% memory free |
+| MedCPT rerank, 50 chunks | 3,451 | 3,789 | same run, 20% memory free |
+| MiniLM rerank, 30 chunks (for scale) | 367 | 424 | same run |
+| LLM query rewrite, one call (qwen4-35b-a3b, NVIDIA free tier) | 57,500 / 114,600 | | two single calls (multi / rewrite), 2026-12-22 |
+| Answer generation (gpt-oss-120b on Groq, 6 passages) | 1,061 | 2,304 | answered hybrid test run, 70 live answers, limiter wait excluded |
+
+With MedCPT at 30 chunks on this laptop, the reranker is the slowest local step (about 65 ms per chunk);
+query rewriting through a free hosted model is slower by a factor of about 30 and is not used.
+
+
 ## Local language model speed (Apple M3, 8 GB RAM)
 
 One retrieval-style prompt (two abstracts and a question, about 260 prompt tokens), temperature 0, three
