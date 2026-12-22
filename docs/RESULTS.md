@@ -42,6 +42,23 @@ check: small differences come from text joining, truncation and tie handling.
 | B4 | 2026-12-22 | BM25 bio_nostem (k1 1.2, b 0.75) | nfcorpus | 323 | 3,633 | 0.308 | 0.146 | 0.234 | 0.515 | 5eecbb9-dirty | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever bm25` |
 | B5 | 2026-12-22 | BM25 bio_nostem (k1 1.2, b 0.75) | scifact | 300 | 5,183 | 0.673 | 0.799 | 0.893 | 0.640 | 5eecbb9-dirty | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever bm25` |
 | B6 | 2026-12-22 | BM25 bio_nostem (k1 1.2, b 0.75) | trec-covid | 50 | 171,332 | 0.599 | 0.016 | 0.114 | 0.815 | e095683-dirty | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever bm25` |
+| B7 | 2026-12-22 | hybrid RRF c=60, depth 100/100 (bge-base + BM25 bio_nostem k1 1.2 b 0.75) | nfcorpus | 323 | 3,633 | 0.365 | 0.176 | 0.337 | 0.583 | 21db508 | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever rrf --retriever weighted` |
+| B8 | 2026-12-22 | hybrid weighted alpha=0.6, depth 100/100 (bge-base + BM25 bio_nostem k1 1.2 b 0.75) | nfcorpus | 323 | 3,633 | 0.378 | 0.182 | 0.339 | 0.588 | 21db508 | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever rrf --retriever weighted` |
+| B9 | 2026-12-22 | hybrid RRF c=60, depth 100/100 (bge-base + BM25 bio_nostem k1 1.2 b 0.75) | scifact | 300 | 5,183 | 0.728 | 0.849 | 0.969 | 0.698 | 21db508 | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever rrf --retriever weighted` |
+| B10 | 2026-12-22 | hybrid weighted alpha=0.6, depth 100/100 (bge-base + BM25 bio_nostem k1 1.2 b 0.75) | scifact | 300 | 5,183 | 0.768 | 0.904 | 0.969 | 0.733 | 21db508 | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever rrf --retriever weighted` |
+| B11 | 2026-12-22 | hybrid RRF c=60, depth 100/100 (bge-base + BM25 bio_nostem k1 1.2 b 0.75) | trec-covid | 50 | 171,332 | 0.777 | 0.021 | 0.141 | 0.960 | 21db508 | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever rrf --retriever weighted` |
+| B12 | 2026-12-22 | hybrid weighted alpha=0.6, depth 100/100 (bge-base + BM25 bio_nostem k1 1.2 b 0.75) | trec-covid | 50 | 171,332 | 0.782 | 0.022 | 0.142 | 0.911 | 21db508 | `uv run medrag eval beir nfcorpus scifact trec-covid --retriever rrf --retriever weighted` |
+
+BM25 and hybrid settings (tokenizer, k1, b, fusion method, alpha, depth) were chosen on the dev split of the
+own question set and never tuned on BEIR. nDCG@10 with 95% bootstrap intervals over queries, and the paired
+difference from dense (B1–B3) on the same queries (`uv run python scripts/beir_compare.py nfcorpus scifact
+trec-covid`):
+
+| Dataset | Dense | BM25 (vs dense) | Hybrid RRF (vs dense) | Hybrid weighted (vs dense) |
+|---|---|---|---|---|
+| nfcorpus | 0.374 [0.338, 0.410] | 0.308 [0.274, 0.343] (−0.065 [−0.087, −0.044], p 0.0001) | 0.365 [0.330, 0.400] (−0.009 [−0.023, +0.005], p 0.22) | 0.378 [0.343, 0.414] (+0.004 [−0.005, +0.013], p 0.38) |
+| scifact | 0.740 [0.700, 0.780] | 0.673 [0.628, 0.717] (−0.067 [−0.104, −0.032], p 0.0003) | 0.728 [0.686, 0.770] (−0.013 [−0.039, +0.012], p 0.33) | 0.768 [0.729, 0.806] (+0.027 [+0.009, +0.046], p 0.003) |
+| trec-covid | 0.779 [0.721, 0.832] | 0.599 [0.523, 0.674] (−0.180 [−0.240, −0.123], p 0.0001) | 0.777 [0.712, 0.838] (−0.003 [−0.044, +0.038], p 0.89) | 0.782 [0.722, 0.840] (+0.003 [−0.021, +0.026], p 0.82) |
 
 ## PubMedQA (answer accuracy)
 
