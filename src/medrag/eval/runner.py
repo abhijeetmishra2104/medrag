@@ -89,6 +89,18 @@ def deep_merge(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def stage_timings(retriever: Any) -> dict[str, float]:
+    """Per-stage times of the last search, collected from each wrapper (rewrite, rerank, ...)."""
+    out: dict[str, float] = {}
+    r = retriever
+    while r is not None:
+        own = getattr(r, "__dict__", {})
+        for k, v in (own.get("last_timings_ms") or {}).items():
+            out[k] = v  # walking inward: the innermost "first_stage" is the search itself
+        r = own.get("base")
+    return out
+
+
 def settings_for(cfg: EvalConfig, base: Settings | None = None) -> Settings:
     """The normal settings with the run's overrides merged in (nested keys merge, they do not replace)."""
     base = base or load_settings()
@@ -142,6 +154,9 @@ def evaluate_question(
     t0 = time.perf_counter()
     chunks = pipeline.retriever.search(item.question, cfg.chunk_k)
     rec["retrieval_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+    stages = stage_timings(pipeline.retriever)
+    if stages:
+        rec["stage_ms"] = stages
     ranked = [int(p) for p in dedupe(c.pmid for c in chunks)][: cfg.depth]
     rec["ranked"] = ranked
     rec["top_score"] = round(chunks[0].score, 4) if chunks else None

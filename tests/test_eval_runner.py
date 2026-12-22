@@ -252,3 +252,19 @@ def test_settings_for_applies_the_configured_retriever(tmp_path: Path) -> None:
     assert s.retrieval.kind == "hybrid"
     assert s.retrieval.hybrid.rrf_c == 10
     assert s.retrieval.hybrid.method == "weighted"  # untouched defaults survive the merge
+
+
+def test_stage_timings_walk_the_wrapper_chain() -> None:
+    from medrag.eval.runner import stage_timings
+
+    class Inner:
+        def __init__(self):
+            self.last_timings_ms = {"rewrite": 3.0, "first_stage": 40.0}
+
+    class Outer:
+        def __init__(self, base):
+            self.base = base
+            self.last_timings_ms = {"first_stage": 43.0, "rerank": 200.0}
+
+    assert stage_timings(Outer(Inner())) == {"first_stage": 40.0, "rerank": 200.0, "rewrite": 3.0}
+    assert stage_timings(object()) == {}
