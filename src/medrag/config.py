@@ -325,6 +325,37 @@ class Settings(BaseSettings):
     nvidia_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("NVIDIA_API_KEY", "nvidia_api_key")
     )
+    nvidia_api_keys: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEYS", "nvidia_api_keys")
+    )
+    """Extra NVIDIA keys, comma or newline separated. The primary key is ``NVIDIA_API_KEY``."""
+    nvidia_api_key_2: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_2", "nvidia_api_key_2")
+    )
+    nvidia_api_key_3: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_3", "nvidia_api_key_3")
+    )
+    nvidia_api_key_4: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_4", "nvidia_api_key_4")
+    )
+    nvidia_api_key_5: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_5", "nvidia_api_key_5")
+    )
+    nvidia_api_key_6: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_6", "nvidia_api_key_6")
+    )
+    nvidia_api_key_7: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_7", "nvidia_api_key_7")
+    )
+    nvidia_api_key_8: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_8", "nvidia_api_key_8")
+    )
+    nvidia_api_key_9: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_9", "nvidia_api_key_9")
+    )
+    nvidia_api_key_10: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("NVIDIA_API_KEY_10", "nvidia_api_key_10")
+    )
     gemini_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "gemini_api_key")
     )
@@ -341,9 +372,11 @@ class Settings(BaseSettings):
         if field is None:
             return []
         values: list[SecretStr | None] = [getattr(self, field, None)]
-        if field == "groq_api_key":
-            values.extend(getattr(self, f"groq_api_key_{i}") for i in range(2, 11))
-            values.append(self.groq_api_keys)
+        multi = {"groq_api_key": "groq", "nvidia_api_key": "nvidia"}
+        if field in multi:
+            prefix = multi[field]
+            values.extend(getattr(self, f"{prefix}_api_key_{i}") for i in range(2, 11))
+            values.append(getattr(self, f"{prefix}_api_keys"))
         keys: list[str] = []
         for value in values:
             if value is None:
