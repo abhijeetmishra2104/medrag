@@ -49,6 +49,7 @@ agreement / Cohen's kappa / linearly weighted kappa. Correctness classes: correc
 
 | ID | Date | Judge | Labels by | Prompts | Run | Answers | Correctness | Faithfulness | Commit | Command |
 |----|------|-------|-----------|---------|-----|---------|-------------|--------------|--------|---------|
+| J1 | 2026-12-22 | nvidia/nvidia/nemotron-3-ultra-550b-a55b | model:fable-5.2 | judge_correctness_v1, judge_faithfulness_v1 | artifacts/eval/runs/20261222-085601_baseline_dense_test | 50 | 0.920 / 0.841 / 0.848 | 0.880 / 0.440 / 0.440 | 840bfa0 | `uv run medrag eval agreement --labeller model:fable-5.2` |
 
 ## Ablation summary
 
