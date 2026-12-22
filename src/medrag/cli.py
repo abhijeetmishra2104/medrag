@@ -19,6 +19,7 @@ from medrag.ingest.build import build_corpus
 from medrag.ingest.download import DownloadError, PubMedDownloader
 from medrag.llm import LLMError, build_client
 from medrag.logs import configure_logging
+from medrag.trainset.cli import app as trainset_app
 
 if TYPE_CHECKING:
     from medrag.rag import RAGResult
@@ -31,6 +32,7 @@ app = typer.Typer(
 )
 
 app.add_typer(eval_app, name="eval")
+app.add_typer(trainset_app, name="trainset")
 
 _COLORS = {"ok": typer.colors.GREEN, "warn": typer.colors.YELLOW, "fail": typer.colors.RED}
 
