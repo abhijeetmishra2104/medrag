@@ -196,12 +196,25 @@ class HybridSettings(BaseModel):
     alpha: float = Field(default=0.6, ge=0, le=1)
 
 
+class RerankSettings(BaseModel):
+    """Cross-encoder reranking of the first stage's top ``depth`` chunks (off unless ``enabled``)."""
+
+    enabled: bool = False
+    model: str = "BAAI/bge-reranker-base"
+    depth: int = Field(default=50, gt=0)
+    """How many first-stage candidates the reranker reads."""
+    device: str | None = None
+    batch_size: int = Field(default=16, gt=0)
+    max_length: int = Field(default=512, gt=0)
+
+
 class RetrievalSettings(BaseModel):
     """Which search the answer pipeline uses: ``dense``, ``bm25`` or ``hybrid`` (both, fused)."""
 
     kind: Literal["dense", "bm25", "hybrid"] = "dense"
     sparse: SparseSettings = Field(default_factory=SparseSettings)
     hybrid: HybridSettings = Field(default_factory=HybridSettings)
+    rerank: RerankSettings = Field(default_factory=RerankSettings)
 
 
 PassageOrder = Literal["score", "edges"]

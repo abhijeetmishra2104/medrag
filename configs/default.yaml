@@ -111,6 +111,13 @@ retrieval:
     sparse_depth: 100
     rrf_c: 60                 # rrf only
     alpha: 0.6                # weighted only: dense share of the min-max normalised scores
+  rerank:
+    enabled: false            # cross-encoder over the first stage's top `depth` chunks
+    model: BAAI/bge-reranker-base
+    depth: 50
+    device: null              # null = mps if available, else cpu
+    batch_size: 16
+    max_length: 512
 
 rag:
   retrieve_k: 20              # chunks fetched; chunks of one paper are merged into one passage

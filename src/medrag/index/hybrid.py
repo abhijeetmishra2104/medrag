@@ -129,7 +129,19 @@ class HybridRetriever:
 
 
 def build_retriever(settings: Settings, device: str | None = None):
-    """The retriever the settings ask for: ``dense``, ``bm25`` or ``hybrid``."""
+    """The retriever the settings ask for (``dense``, ``bm25`` or ``hybrid``), wrapped by the reranker when
+    ``retrieval.rerank.enabled``."""
+    base = _first_stage(settings, device)
+    if settings.retrieval.rerank.enabled:
+        from medrag.rerank.reranker import RerankingRetriever, build_reranker
+
+        return RerankingRetriever(
+            base, build_reranker(settings, device), settings.retrieval.rerank.depth
+        )
+    return base
+
+
+def _first_stage(settings: Settings, device: str | None = None):
     from medrag.index.retriever import build_dense_retriever
     from medrag.index.sparse import build_sparse_retriever
 
