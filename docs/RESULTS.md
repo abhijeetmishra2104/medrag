@@ -29,6 +29,7 @@ have no answers, so the answer columns are n/a.
 | R5 | 2026-12-22 | hybrid_weighted (retrieval only) | test (142) | 0.823 [0.778, 0.867] | 0.894 [0.868, 0.918] | 0.995 [0.986, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261222-105736_hybrid_weighted_test | 98322af | `uv run medrag eval --config hybrid_weighted --no-generate` |
 | R6 | 2026-12-22 | baseline_dense | test (142) | 0.796 [0.747, 0.844] | 0.878 [0.847, 0.907] | 0.985 [0.965, 1.000] | 0.677 [0.616, 0.732] | 0.988 [0.975, 0.997] | 1.000 / 0.885 | 0.884 [0.838, 0.926] | 0.985 [0.963, 1.000] | 0.875 [0.625, 1.000] | n/a | artifacts/eval/runs/20261222-180915_baseline_dense_test | 2f55601 | `uv run medrag eval --config baseline_dense` |
 | R7 | 2026-12-22 | hybrid_weighted | test (142) | 0.797 [0.750, 0.845] | 0.883 [0.856, 0.909] | 0.995 [0.986, 1.000] | 0.702 [0.647, 0.756] | 0.995 [0.985, 1.000] | 1.000 / 0.875 | 0.889 [0.847, 0.926] | 0.993 [0.978, 1.000] | 1.000 [1.000, 1.000] | 0.9 (n=20) | artifacts/eval/runs/20261222-181923_hybrid_weighted_test | 6bbc21a | `uv run medrag eval --config hybrid_weighted` |
+| R8 | 2026-12-23 | hybrid_medcpt | test (142) | 0.824 [0.780, 0.866] | 0.892 [0.868, 0.917] | 0.995 [0.986, 1.000] | 0.727 [0.672, 0.779] | 0.989 [0.976, 0.997] | 0.998 / 0.880 | 0.875 [0.824, 0.921] | 0.985 [0.963, 1.000] | 1.000 [1.000, 1.000] | 1.2 (n=130) | artifacts/eval/runs/20261222-182032_hybrid_medcpt_test | 9813fe4 | `uv run medrag eval --config hybrid_medcpt` |
 
 ## Search latency (retriever only)
 
