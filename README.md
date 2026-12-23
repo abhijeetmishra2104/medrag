@@ -1,14 +1,90 @@
 # MedRAG
 
-Question answering over PubMed research abstracts. You ask a research question; the system finds relevant
-papers and a language model writes an answer that cites them.
+Question answering over 264,503 PubMed research abstracts (96.6% from 2025). Ask a research question; the
+system searches the abstracts with keyword and meaning-based search, re-orders the results with a medical
+cross-encoder, and a free hosted language model writes a short answer in which every claim cites a paper.
+Code checks every citation before the answer is shown, says so when the papers do not answer the question,
+and refuses personal medical advice. Every component was kept only after it was measured on held-out
+questions: on 108 test questions with every top-10 paper judged, hybrid search plus reranking finds 88% of
+the relevant papers in the top 20 (dense search alone: 84%, p < 0.001), and answers score 0.875 for
+correctness (a partly correct answer counts half). Built on an 8 GB laptop and free tiers only; the monthly cost is zero.
 
 > **Research answers, not medical advice.** MedRAG summarises published research. It does not diagnose,
 > treat or give personal medical advice. Talk to a qualified clinician about your own health.
 
-Work in progress. Today the repo holds the project scaffold (configuration, a command-line tool, a
-provider-agnostic language-model client with a disk cache), the corpus pipeline, a dense vector index and a
-baseline answer pipeline with checked citations, and an evaluation harness that scores retrieval and answers.
+**Demo:** not online yet. The free Hugging Face Space (`deploy/zerogpu/`) is built and tested locally and
+deploys with one command once a Hugging Face token is set ([how](#public-demo-hugging-face-space)). To run
+the same page on your machine: `MEDRAG_INDEX__QDRANT_URL=memory uv run --extra serve --with gradio python
+deploy/zerogpu/app.py` (needs the index built as in [Quick start](#quick-start-a-small-working-system)).
+
+## Results
+
+Held-out test split of the project's own question set (142 questions; the 108 answerable ones carry the
+retrieval metrics). Every setting was chosen on a separate dev split first; these numbers are the single test
+look. Before any comparison, every paper any method put in a top 10 was judged (8,672 relevance labels;
+judged@10 = 1.000), so no method is marked wrong for finding papers earlier methods missed. Values with 95%
+bootstrap intervals and paired permutation p-values are in [docs/RESULTS.md](docs/RESULTS.md).
+
+**Retrieval** ([Ablation summary, final_v1](docs/RESULTS.md#final_v1-test-split-142-questions)):
+
+| System | nDCG@10 | Recall@10 | Recall@20 | Recall@20 vs dense |
+|---|---|---|---|---|
+| Dense search (`bge-base-en-v1.5`) | 0.866 | 0.768 | 0.836 | — |
+| + BM25, weighted hybrid | 0.870 | 0.769 | 0.862 | +0.025 (p 0.006) |
+| + MedCPT cross-encoder over the top 30 (**production**) | **0.880** | **0.794** | **0.880** | **+0.043 (p < 0.001)** |
+
+**Answers** (production pipeline: hybrid + MedCPT, six papers to `openai/gpt-oss-120b` on Groq; row R8 in
+[docs/RESULTS.md](docs/RESULTS.md#retrieval-and-answer-quality-own-question-set), judged by Nemotron 3 Ultra; a partly correct answer scores 0.5; answer time is the live model call, without
+rate-limit waits):
+
+| Answer correctness | Faithfulness | Citation precision / recall | Abstained correctly | Refused correctly | p95 answer time |
+|---|---|---|---|---|---|
+| 0.875 [0.824, 0.921] | 0.989 | 0.998 / 0.880 | 25 of 26 unanswerable | 8 of 8 personal-advice | 1.2 s |
+
+The judge agrees with a second, independent model on correctness (Cohen's kappa 0.84) but only weakly on
+faithfulness (kappa 0.44), so read faithfulness as an upper bound. Public checks: the dense retriever
+reproduces published BEIR scores (nDCG@10 nfcorpus 0.374, SciFact 0.740, TREC-COVID 0.779), and the
+answering model scores 0.630 on 100 PubMedQA questions.
+
+## How it works
+
+![Architecture: offline corpus and index build, online answer pipeline, evaluation and CI](docs/architecture.svg)
+
+(Drawn by [docs/architecture.py](docs/architecture.py).)
+
+1. **Corpus.** Ten PubMed baseline files, checksum-verified, cleaned and de-duplicated into 264,503 English
+   abstracts ([data card](docs/DATA_CARD.md)). One year of literature on purpose: the answering model's
+   knowledge ends before it, so answers must come from retrieval.
+2. **Indexes.** Abstracts are split into 299,573 chunks of at most 512 tokens and embedded with
+   `bge-base-en-v1.5` on a free Kaggle GPU (40 minutes). Dense vectors live in Qdrant (int8 HNSW), or in
+   memory with exact search on hosts without a Qdrant server. A BM25 index uses biomedical tokens.
+3. **Search.** Dense and BM25 run in parallel; their scores are fused (weight 0.6 on dense, top 100 from
+   each). MedCPT, a cross-encoder trained on PubMed searches, re-orders the top 30 chunks.
+4. **Answer.** Chunks of the same paper merge; the best six papers go to the model with numbered labels.
+   Code checks that every `[n]` points to a paper the model was given and flags sentences its passages do not
+   support. Providers fall back Groq → NVIDIA → Gemini; if all fail, the papers are still returned.
+5. **Serve.** FastAPI with server-sent events (papers first, then the answer as it is written, then the
+   checked citations), caching, rate limits, a daily answer cap and prompt-injection guards; or the same
+   pipeline behind a Gradio page for the free demo host.
+6. **Measure.** A question set of 236 questions in six types (dev 94, test 142), pooled relevance labels, a
+   judge from a different model family, paired statistics, and a CI gate that fails a pull request when
+   retrieval or answers get worse.
+
+## What did not help
+
+Built, measured, and left out (details in [docs/RESULTS.md](docs/RESULTS.md)):
+
+| Tried | Result | Where measured |
+|---|---|---|
+| General rerankers (MS MARCO MiniLM, bge-reranker-base) | made rankings worse than no reranking; only the PubMed-trained MedCPT helped | dev |
+| Query rewriting by a language model, HyDE, abbreviation expansion, multi-query | nDCG@10 −0.030, −0.033, −0.001 on dev (none significant); multi-query +0.002 on test (p 0.505) for an extra model call per question | dev, test |
+| Moving reviews and trials up the ranking | nDCG@10 −0.050 (p < 0.001) | dev |
+| Fine-tuning the embedder on 64,554 synthetic queries (8 runs) | +0.007 nDCG@10 in the pipeline (p 0.143), −0.044 on TREC-COVID (p 0.005): kept the base model ([model card](docs/MODEL_CARD_EMBEDDER.md)) | test, BEIR |
+| Distilling MedCPT (110M parameters) into MiniLM rerankers (22M–33M; 4 runs) | −0.014 nDCG@10 vs MedCPT (p 0.036): kept MedCPT ([model card](docs/MODEL_CARD_RERANKER.md)) | test |
+
+The fine-tuning data (67,984 synthetic queries with screened hard negatives) is described in
+[docs/TRAINING_DATA_CARD.md](docs/TRAINING_DATA_CARD.md); the full write-up is
+[docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md).
 
 ## Setup
 
@@ -198,7 +274,8 @@ uv run medrag eval label && uv run medrag eval agreement   # hand-label answers;
 ```
 
 - **Golden set** (`eval/golden/`): research questions over the corpus, drafted by a writer model from randomly
-  sampled abstracts and reviewed by hand. Types: single fact, yes/no, numeric, multi-paper synthesis,
+  sampled abstracts and checked by two other models (not by a person; each run report says how each question
+  was checked). Types: single fact, yes/no, numeric, multi-paper synthesis,
   unanswerable (the system should say the papers do not answer), and personal advice (it should refuse).
   Split into dev (for tuning) and test (for reported numbers).
 - **Relevance labels**: the top papers of several searches are pooled and graded 0/1/2 by a judge model, so a
@@ -208,6 +285,53 @@ uv run medrag eval label && uv run medrag eval agreement   # hand-label answers;
   with a 95% bootstrap interval. Definitions and hand-worked unit tests are in `src/medrag/eval/metrics.py`
   and `tests/test_eval_metrics.py`.
 - **Judge**: a different model family from both the question writer and the answering model, with versioned
-  prompts in `src/medrag/eval/prompts/`, checked against hand labels.
+  prompts in `src/medrag/eval/prompts/`, checked against labels from a second, independent model.
 - A run folder (`artifacts/eval/runs/...`) holds the configuration, one JSON line per question, the metrics
   and a report with a breakdown by question type and the worst 20 questions.
+
+## Repository map
+
+| Path | What is there |
+|---|---|
+| `src/medrag/ingest/` | PubMed download, XML parsing, cleaning, filters, de-duplication |
+| `src/medrag/index/` | chunking, embedding, Qdrant and in-memory stores, BM25, hybrid fusion |
+| `src/medrag/rerank/`, `src/medrag/query/` | cross-encoder reranking; query rewriting and filters (measured, off) |
+| `src/medrag/rag/` | the answer pipeline, versioned prompts, citation and support checks, guardrails |
+| `src/medrag/llm/` | one client for every model call: cache, retries, rate limits, provider fallback |
+| `src/medrag/eval/` | golden set, pooled labels, judge, metrics, statistics, ablations, the CI gate |
+| `src/medrag/trainset/`, `src/medrag/finetune/` | synthetic training data; embedder and reranker fine-tuning |
+| `src/medrag/serve/` | FastAPI service, demo page, Gradio demo helpers |
+| `configs/` | default settings and one file per evaluated configuration |
+| `eval/` | golden questions, relevance labels, CI fixture and thresholds |
+| `scripts/`, `notebooks/` | Kaggle GPU jobs, benchmarks, deployment, one-off analyses |
+| `deploy/` | the two demo hosting forms (ZeroGPU Gradio Space, Docker Space) |
+| `docs/` | results, technical report, data / training-data / model cards, the architecture diagram |
+| `tests/` | 436 unit tests (no network) |
+
+## Limitations
+
+- **The question set was written and checked by models.** 236 questions drafted by Gemini from sampled
+  abstracts, relevance judged by Nemotron, reviewed by two models; one question was reviewed by a person.
+  The judge agrees with a second model on correctness (kappa 0.84) but only weakly on faithfulness (0.44).
+  Absolute scores may be optimistic; differences between systems use the same labels and are more reliable.
+- **Broad questions are the weak spot.** Synthesis questions have a median of 15.6 relevant papers but the
+  answer sees 4–6: recall@10 0.545 and context recall 0.379 (see Error analysis in `docs/RESULTS.md`).
+- **One year of abstracts, English only, no full text.** Answers reflect what 2025 abstracts report, not the
+  whole literature, and cannot see methods or results that only appear in full papers.
+- **Free tiers set the speed and volume.** Groq allowed 100 requests a day for the main model; NVIDIA and
+  Gemini publish no limits. The reranker takes about 3 s per question on a laptop CPU (1.3 s on its GPU).
+- **The demo is not deployed yet**, and its host (ZeroGPU) has not been tested on the platform itself.
+- **Exact in-memory search** is fine for 300,000 chunks; a much larger corpus needs an approximate index
+  server again.
+
+## Licence and data
+
+- **Code:** MIT ([LICENSE](LICENSE)).
+- **Data:** the corpus is built from the PubMed baseline under NLM's terms. **Source: U.S. National Library
+  of Medicine, PubMed.** MedRAG is not affiliated with or endorsed by NLM. Some abstracts are copyrighted by
+  their publishers or authors, so this repository ships the code that rebuilds the corpus, not the data
+  ([data card](docs/DATA_CARD.md)).
+- **Models:** `BAAI/bge-base-en-v1.5` (MIT) and `ncbi/MedCPT-Cross-Encoder` (listed as "other" with an NCBI/NLM
+  research disclaimer; read its terms before reuse). The fine-tuned models and the synthetic training set
+  are not published: they were not adopted, and the training set contains abstract text.
+- **Medical disclaimer:** research summaries only, not medical advice; see the notice at the top.
