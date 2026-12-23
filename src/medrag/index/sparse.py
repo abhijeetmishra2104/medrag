@@ -366,6 +366,6 @@ def build_sparse_retriever(
     return SparseRetriever(
         index,
         BM25Params(s.k1, s.b),
-        client or connect(settings.index.qdrant_url),
+        client or connect(settings.index.qdrant_url, index=settings.index),
         settings.index.collection,
     )

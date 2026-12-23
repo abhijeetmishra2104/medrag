@@ -17,6 +17,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -26,6 +27,9 @@ from qdrant_client import models as qm
 from medrag.index.chunk import read_manifest
 from medrag.index.embed import vectors_as_numpy
 from medrag.logs import get_logger
+
+if TYPE_CHECKING:
+    from medrag.config import IndexSettings
 
 log = get_logger(__name__)
 
@@ -63,7 +67,22 @@ class IndexConfig:
     distance: str = "cosine"  # cosine | dot
 
 
-def connect(url: str = "http://localhost:6333", timeout: int = 120) -> QdrantClient:
+MEMORY_URL = "memory"
+
+
+def connect(
+    url: str = "http://localhost:6333", timeout: int = 120, index: IndexSettings | None = None
+) -> QdrantClient:
+    """A Qdrant client, or with ``url`` = ``memory`` the in-memory store built from the chunk and vector
+    folders of ``index`` (default: the loaded settings) — see :mod:`medrag.index.memory`."""
+    if url == MEMORY_URL:
+        from medrag.config import load_settings
+        from medrag.index.embed import model_slug
+        from medrag.index.memory import shared_store
+
+        s = index or load_settings().index
+        store = shared_store(s.chunks_dir, s.vectors_dir / model_slug(s.embed_model))
+        return cast(QdrantClient, store)  # duck-typed: the calls the search path makes
     return QdrantClient(url=url, prefer_grpc=True, timeout=timeout)
 
 

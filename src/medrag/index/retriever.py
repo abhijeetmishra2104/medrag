@@ -181,4 +181,4 @@ def build_dense_retriever(settings: Settings, device: str | None = None) -> Dens
     s = settings.index
     encoder = Embedder(s.embed_model, device or s.query_device, s.query_prefix, s.max_tokens)
     params = SearchParams(ef=s.search_ef, rescore=s.rescore, oversampling=s.oversampling)
-    return DenseRetriever(connect(s.qdrant_url), s.collection, encoder, params)
+    return DenseRetriever(connect(s.qdrant_url, index=s), s.collection, encoder, params)

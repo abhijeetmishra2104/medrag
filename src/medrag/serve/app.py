@@ -619,7 +619,7 @@ def build_service(settings=None) -> Service:
         try:
             from medrag.index.store import connect
 
-            connect(s.index.qdrant_url).get_collection(s.index.collection)
+            connect(s.index.qdrant_url, index=s.index).get_collection(s.index.collection)
             return {"store": True, "collection": s.index.collection}
         except Exception as exc:  # store down: report, do not raise
             return {"store": False, "store_error": f"{type(exc).__name__}: {exc}"[:200]}
