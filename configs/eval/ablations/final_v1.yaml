@@ -1,0 +1,12 @@
+name: final_v1
+description: >-
+  The whole system on the held-out test split, retrieval only. Kept components build on each other (dense,
+  then hybrid, then MedCPT reranking). Each "not kept" row is one change to the MedCPT row and its "vs previous"
+  column compares it with that row. Every setting was chosen on the dev split; this is the single test look.
+rows:
+  - {label: "baseline: dense (bge-base)", config: baseline_dense}
+  - {label: "+ hybrid (BM25, weighted 0.6)", config: hybrid_weighted}
+  - {label: "+ MedCPT rerank @30 (production)", config: hybrid_medcpt}
+  - {label: "+ multi-query rewriting (not kept)", config: hybrid_medcpt_multi, vs: hybrid_medcpt}
+  - {label: "fine-tuned embedder instead of bge-base (not kept)", config: hybrid_medcpt_ft_embedder, vs: hybrid_medcpt}
+  - {label: "fine-tuned MiniLM-L12 instead of MedCPT (not kept)", config: hybrid_l12mse, vs: hybrid_medcpt}

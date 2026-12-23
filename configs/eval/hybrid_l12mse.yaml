@@ -1,0 +1,29 @@
+# Ablation row: hybrid first stage reranked by the fine-tuned MiniLM-L12 cross-encoder (l12-mse: distilled from
+# MedCPT scores on the synthetic training queries) instead of MedCPT. Not kept: below MedCPT on dev
+# (docs/RESULTS.md, "Fine-tuned reranker"). The model folder comes from the Kaggle run
+# (`scripts/kaggle_train_reranker.py fetch --model l12-mse`); it is not in git.
+name: hybrid_l12mse
+description: "Hybrid weighted (alpha 0.6, 100/100) + fine-tuned MiniLM-L12 cross-encoder (l12-mse) reranking the top 30; retrieval only."
+golden: eval/golden/golden_v1.jsonl
+qrels: eval/golden/qrels_v1.jsonl
+split: test
+retriever: hybrid
+chunk_k: 50
+depth: 20
+judge:
+  provider: nvidia
+settings:
+  retrieval:
+    hybrid:
+      method: weighted
+      alpha: 0.6
+      dense_depth: 100
+      sparse_depth: 100
+    rerank:
+      enabled: true
+      model: data/finetune/rerank_runs/l12-mse/model
+      depth: 30
+  llm:
+    fallback: null
+  rag:
+    trace_path: null

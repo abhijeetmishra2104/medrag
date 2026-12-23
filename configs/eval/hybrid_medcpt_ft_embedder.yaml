@@ -1,0 +1,31 @@
+# Ablation row: hybrid + MedCPT@30 with the fine-tuned embedder (hn5-n20k-t02-golden) instead of bge-base.
+# Not kept: no significant held-out gain (docs/RESULTS.md, "Fine-tuned embedder"). Its dense search reads
+# vectors that are not in Qdrant, so this row is produced by a script, not by `medrag eval`:
+#   uv run python scripts/eval_ft_embedder.py --run hn5-n20k-t02-golden --config hybrid_medcpt \
+#       --name hybrid_medcpt_ft_embedder --split test
+name: hybrid_medcpt_ft_embedder
+description: "Hybrid + MedCPT@30, first stage with the fine-tuned embedder hn5-n20k-t02-golden (exact search); retrieval only."
+golden: eval/golden/golden_v1.jsonl
+qrels: eval/golden/qrels_v1.jsonl
+split: test
+retriever: hybrid
+chunk_k: 50
+depth: 20
+judge:
+  provider: nvidia
+settings:
+  retrieval:
+    hybrid:
+      method: weighted
+      alpha: 0.6
+      dense_depth: 100
+      sparse_depth: 100
+    rerank:
+      enabled: true
+      model: ncbi/MedCPT-Cross-Encoder
+      depth: 30
+      score_cache: artifacts/s07
+  llm:
+    fallback: null
+  rag:
+    trace_path: null

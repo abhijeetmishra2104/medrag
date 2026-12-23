@@ -8,6 +8,8 @@ with the reranker), the same golden split, the same metrics. Retrieval only (no 
 
     uv run python scripts/eval_ft_embedder.py --run hn5-n20k-t02-golden --config baseline_dense --split test
     uv run python scripts/eval_ft_embedder.py --run hn5-n20k-t02-golden --config hybrid_medcpt --split test
+    uv run python scripts/eval_ft_embedder.py --run hn5-n20k-t02-golden --config hybrid_medcpt \
+        --name hybrid_medcpt_ft_embedder --split test   # the row of the final_v1 ablation grid
 
 A Qdrant HNSW search returns almost the same top lists as exact search; exact search is used here because
 it needs no new collection (the laptop's Docker VM has 1.4 GB of memory).
@@ -76,6 +78,11 @@ def main() -> None:
     )
     ap.add_argument("--config", required=True, help="eval config (configs/eval/<name>.yaml)")
     ap.add_argument("--split", default="test")
+    ap.add_argument(
+        "--name",
+        default=None,
+        help="run name (default <config>_ft-<run>); an ablation grid finds the run by this name",
+    )
     ap.add_argument("--device", default=None, help="query encoder device (default: best available)")
     args = ap.parse_args()
 
@@ -93,7 +100,7 @@ def main() -> None:
     print(f"{len(ids):,} vectors loaded in {time.perf_counter() - t0:.0f} s", flush=True)
 
     cfg = EvalConfig.load(args.config)
-    cfg.name = f"{cfg.name}_ft-{args.run}"
+    cfg.name = args.name or f"{cfg.name}_ft-{args.run}"
     settings = settings_for(cfg)
     s = settings.index
 
