@@ -39,7 +39,7 @@ jobs:
   eval-gate:
     name: Evaluation gate (fixture index, replayed answers)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -48,20 +48,43 @@ jobs:
           cache-dependency-glob: uv.lock
       - name: Install (locked; CPU-only PyTorch)
         run: uv sync --frozen --extra serve --python 3.12
-      - name: Cache models
-        uses: actions/cache@v4
+      - name: Settings that the caches depend on
+        run: |
+          uv run python -c "from medrag.config import load_settings; s = load_settings(); i = s.index; \
+          print(i.embed_model, i.max_tokens, i.overlap_sentences, i.query_prefix, s.retrieval.sparse.variant, \
+          s.ingest.model_dump_json())" > fixture-settings.txt
+          uv run python -c "from medrag.config import load_settings; s = load_settings(); \
+          print(s.index.embed_model, s.retrieval.rerank.model)" > model-settings.txt
+      # Restore and save separately: a plain cache step saves only when the whole job passes, and the gate
+      # is expected to fail on a bad change. The fixture (CPU embedding) is the slow part.
+      - name: Restore models
+        id: models
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-${{ hashFiles('configs/default.yaml') }}
-      - name: Cache the fixture index
-        uses: actions/cache@v4
+          key: hf-${{ hashFiles('model-settings.txt') }}
+      - name: Restore the fixture index
+        id: fixture
+        uses: actions/cache/restore@v4
         with:
           path: data/ci_fixture
-          key: fixture-${{ hashFiles('eval/ci/fixture_pmids.txt', 'src/medrag/ingest/**', 'src/medrag/index/chunk.py', 'src/medrag/index/embed.py', 'src/medrag/index/store.py', 'src/medrag/index/sparse.py', 'src/medrag/index/tokenize.py', 'configs/default.yaml') }}
+          key: fixture-${{ hashFiles('eval/ci/fixture_pmids.txt', 'src/medrag/ingest/**', 'src/medrag/index/chunk.py', 'src/medrag/index/embed.py', 'src/medrag/index/store.py', 'src/medrag/index/sparse.py', 'src/medrag/index/tokenize.py', 'fixture-settings.txt') }}
       - name: Build the fixture (PubMed records from NCBI E-utilities)
         run: uv run medrag eval gate build
+      - name: Save the fixture index
+        if: steps.fixture.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data/ci_fixture
+          key: ${{ steps.fixture.outputs.cache-primary-key }}
       - name: Run the gate
         run: uv run medrag eval gate run
+      - name: Save models
+        if: always() && steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ steps.models.outputs.cache-primary-key }}
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@v4
