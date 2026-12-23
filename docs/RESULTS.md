@@ -443,6 +443,28 @@ metrics within 0.001 but the first stage took 386 ms (p50): numpy has no fast fl
 over 299,573 × 768 vectors: float32 18.4 ms, float16 329.3 ms, 10 random queries). Command: `MEDRAG_INDEX__QDRANT_URL=memory
 /usr/bin/time -l uv run medrag eval --config hybrid_medcpt --split test --no-generate --no-judge --no-record`.
 
+## Reproducibility (fresh clone to a cited answer)
+
+The README's "Quick start" commands run in order on a fresh clone of the public repository (commit `35da66e`),
+Apple M3, 8 GB, 2026-12-23. uv's package cache and the Hugging Face model cache were already filled, so no
+wheels or model weights were downloaded; Qdrant was already running (its start-up is not included). A
+separate collection was used and deleted afterwards. Each step is timed in whole seconds, so the steps add up
+to 313 and the total, timed once, is 314.
+
+| Step | Seconds |
+|---|---|
+| `git clone` | 21 |
+| `make install` | 2 |
+| `medrag doctor` | 4 |
+| `medrag ingest --limit 2000` | 64 |
+| `medrag chunk` (2,228 chunks) | 2 |
+| `medrag embed` (MPS; encoding the 2,228 chunks took 157.9 s, 14.1 chunks/s; the rest is start-up and model load) | 188 |
+| `medrag index` | 4 |
+| `medrag bm25-index` | 1 |
+| `medrag search` | 12 |
+| `medrag ask` (answer with 2 citations, both valid) | 15 |
+| **Total** | **314** |
+
 ## Serving (HTTP service on the laptop)
 
 Apple M3, 8 GB RAM, 2026-12-23. Configuration of the time: hybrid retrieval (bge-base + BM25), MedCPT
