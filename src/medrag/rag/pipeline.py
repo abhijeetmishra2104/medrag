@@ -158,6 +158,24 @@ class RAGResult:
         }
 
 
+@dataclass
+class Prepared:
+    """A run after the guard, retrieval, selection and prompt stages, before the model is called."""
+
+    result: RAGResult
+    messages: list[Message] | None
+    start: float
+
+
+@contextmanager
+def _timed(timings: dict[str, float], name: str) -> Iterator[None]:
+    t0 = time.perf_counter()
+    try:
+        yield
+    finally:
+        timings[name] = round((time.perf_counter() - t0) * 1000, 1)
+
+
 class RAGPipeline:
     def __init__(
         self,
@@ -176,6 +194,23 @@ class RAGPipeline:
     def answer(
         self, question: str, filters: SearchFilter | None = None, *, use_cache: bool = True
     ) -> RAGResult:
+        prep = self.prepare(question, filters)
+        if prep.messages is None:
+            return self.complete(prep)
+        try:
+            with _timed(prep.result.timings_ms, "generate"):
+                response = self._generate(prep.messages, use_cache)
+        except LLMError as exc:
+            return self.complete(prep, error=str(exc))
+        wait_s = getattr(self.llm, "last_wait_s", 0.0)
+        if wait_s:
+            # Part of "generate" spent waiting for our own rate limiter, not for the model.
+            prep.result.timings_ms["rate_limit_wait"] = round(wait_s * 1000, 1)
+        return self.complete(prep, response)
+
+    def prepare(self, question: str, filters: SearchFilter | None = None) -> Prepared:
+        """Stages 1-4 (guard, retrieve, select, prompt). ``messages`` is None when the run ends here
+        (refused, or not enough evidence): then call :meth:`complete` without a response."""
         cfg = self.config
         result = RAGResult(
             run_id=uuid.uuid4().hex[:12],
@@ -186,55 +221,54 @@ class RAGPipeline:
             prompt_sha=self.prompt.sha,
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
         )
+        prep = Prepared(result, None, time.perf_counter())
         timings = result.timings_ms
-        start = time.perf_counter()
+        with _timed(timings, "guard"):
+            result.scope = check_scope(question)
+        if not result.scope.allowed:
+            result.status, result.answer = "refused_scope", SAFE_RESPONSE
+            return prep
+        with _timed(timings, "retrieve"):
+            result.retrieved = self.retriever.search(question, cfg.retrieve_k, filters)
+        with _timed(timings, "select"):
+            ctx = ContextConfig(cfg.max_passages, cfg.context_tokens, cfg.order)
+            result.passages = build_context(result.retrieved, ctx)
+            result.context_tokens = sum(p.tokens for p in result.passages)
+        reason = self._skip_reason(result)
+        if reason:
+            result.status, result.answer, result.abstain_reason = (
+                "insufficient_evidence",
+                NO_EVIDENCE,
+                reason,
+            )
+            return prep
+        with _timed(timings, "prompt"):
+            prep.messages = self.prompt.render(question, result.passages)
+            result.prompt_chars = sum(len(m["content"]) for m in prep.messages)
+        return prep
 
-        @contextmanager
-        def stage(name: str) -> Iterator[None]:
-            t0 = time.perf_counter()
-            try:
-                yield
-            finally:
-                timings[name] = round((time.perf_counter() - t0) * 1000, 1)
+    def generation_params(self) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "temperature": self.config.temperature,
+            "max_tokens": self.config.max_tokens,
+        }
+        if self.prompt.output == "json":
+            params["response_format"] = {"type": "json_object"}
+        return params
 
+    def complete(
+        self, prep: Prepared, response: LLMResponse | None = None, *, error: str | None = None
+    ) -> RAGResult:
+        """Stage 6 (parse and check citations) on the model's reply, then log and trace the run."""
+        result = prep.result
         try:
-            with stage("guard"):
-                result.scope = check_scope(question)
-            if not result.scope.allowed:
-                result.status, result.answer = "refused_scope", SAFE_RESPONSE
-                return result
-
-            with stage("retrieve"):
-                result.retrieved = self.retriever.search(question, cfg.retrieve_k, filters)
-            with stage("select"):
-                ctx = ContextConfig(cfg.max_passages, cfg.context_tokens, cfg.order)
-                result.passages = build_context(result.retrieved, ctx)
-                result.context_tokens = sum(p.tokens for p in result.passages)
-
-            reason = self._skip_reason(result)
-            if reason:
-                result.status, result.answer, result.abstain_reason = (
-                    "insufficient_evidence",
-                    NO_EVIDENCE,
-                    reason,
-                )
-                return result
-
-            with stage("prompt"):
-                messages = self.prompt.render(question, result.passages)
-                result.prompt_chars = sum(len(m["content"]) for m in messages)
-            with stage("generate"):
-                response = self._generate(messages, use_cache)
-            wait_s = getattr(self.llm, "last_wait_s", 0.0)
-            if wait_s:
-                # Part of "generate" spent waiting for our own rate limiter, not for the model.
-                timings["rate_limit_wait"] = round(wait_s * 1000, 1)
-            self._read_response(result, response)
-        except LLMError as exc:
-            result.status = "error"
-            result.issues.append(f"language model call failed: {exc}")
+            if error is not None:
+                result.status = "error"
+                result.issues.append(f"language model call failed: {error}")
+            elif response is not None:
+                self._read_response(result, response)
         finally:
-            timings["total"] = round((time.perf_counter() - start) * 1000, 1)
+            result.timings_ms["total"] = round((time.perf_counter() - prep.start) * 1000, 1)
             self._finish(result)
         return result
 
@@ -250,13 +284,7 @@ class RAGPipeline:
         return None
 
     def _generate(self, messages: list[Message], use_cache: bool) -> LLMResponse:
-        params: dict[str, Any] = {
-            "temperature": self.config.temperature,
-            "max_tokens": self.config.max_tokens,
-        }
-        if self.prompt.output == "json":
-            params["response_format"] = {"type": "json_object"}
-        return self.llm.generate(messages, use_cache=use_cache, **params)
+        return self.llm.generate(messages, use_cache=use_cache, **self.generation_params())
 
     def _read_response(self, result: RAGResult, response: LLMResponse) -> None:
         result.model = f"{response.provider}/{response.model}"
