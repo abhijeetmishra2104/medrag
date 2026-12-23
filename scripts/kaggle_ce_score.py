@@ -9,7 +9,8 @@ candidates are too close to the answer to be used as negatives (false-negative c
     uv run python scripts/kaggle_ce_score.py fetch <kaggle-user> [--job full]
 
 Inputs written by ``upload``: ``pairs.parquet`` (qid, query, point ids: the positive first) and
-``texts.parquet`` (point id, title + text, as the reranker reads it). Output: ``scores-NNNNN.parquet``
+chunk texts from the private ``medrag-chunks`` dataset already on Kaggle (title + text, as the reranker
+reads it; uploading them again over a slow line took too long). Output: ``scores-NNNNN.parquet``
 shards (qid, point ids, scores), resumable like the other Kaggle jobs.
 """
 
@@ -45,9 +46,17 @@ from sentence_transformers import CrossEncoder
 worker, workers, half, budget = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3] == "1", float(sys.argv[4])
 src = os.path.dirname(glob.glob("/kaggle/input/**/pairs.parquet", recursive=True)[0])
 out = "/kaggle/working/scores"
-t = pq.read_table(f"{src}/texts.parquet")
-texts = dict(zip(t.column("point_id").to_pylist(), t.column("text").to_pylist()))
 pairs = pq.read_table(f"{src}/pairs.parquet").to_pylist()
+need = {p for r in pairs for p in r["point_ids"]}
+texts = {}  # from the medrag-chunks dataset already on Kaggle: title + text, as the reranker reads it
+for m in glob.glob("/kaggle/input/**/manifest.json", recursive=True):
+    if json.load(open(m)).get("name") == "medrag-chunks":
+        for f in sorted(glob.glob(os.path.join(os.path.dirname(m), "part-*.parquet"))):
+            t = pq.read_table(f, columns=["point_id", "title", "text"]).to_pylist()
+            for r in t:
+                if r["point_id"] in need:
+                    texts[r["point_id"]] = f"{r['title']} {r['text']}".strip()
+assert len(texts) == len(need), (len(texts), len(need))
 ce = CrossEncoder("ncbi/MedCPT-Cross-Encoder", device="cuda", max_length=512,
                   activation_fn=torch.nn.Identity())
 if half:
@@ -113,8 +122,7 @@ def upload(user: str, job: str) -> None:
     stage = STAGE / DATASET
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
-    for name in ("pairs.parquet", "texts.parquet"):
-        shutil.copy2(src / name, stage / name)
+    shutil.copy2(src / "pairs.parquet", stage / "pairs.parquet")  # texts come from medrag-chunks
     meta = {
         "title": "medrag ce pairs",
         "id": f"{user}/{DATASET}",
@@ -147,7 +155,7 @@ def run(user: str, resume: bool, half: bool) -> None:
         "enable_gpu": True,
         "machine_shape": "NvidiaTeslaT4",
         "enable_internet": True,
-        "dataset_sources": [f"{user}/{DATASET}"],
+        "dataset_sources": [f"{user}/{DATASET}", f"{user}/medrag-chunks"],
         "kernel_sources": [f"{user}/{KERNEL}"] if resume else [],
         "competition_sources": [],
     }
