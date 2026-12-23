@@ -283,6 +283,12 @@ Failure tests (real service, invalid keys set on purpose):
 | Groq key invalid | 4/4 answered by NVIDIA; Groq's circuit breaker open after 3 failures |
 | All three keys invalid | status `error`, `degraded: true`, 4 papers returned with a "models unavailable" message, 4.2 s |
 
+Docker (`docker compose up -d api`, image 2.2 GB, built in 4 min 46 s): healthy 353 s after a cold start
+(both models downloaded on first start); one streamed answer with a checked citation. Warm searches took
+about 18.4 s because Docker Desktop's VM on this laptop has 2 CPUs and 1.5 GB shared with other
+containers: the model weights are paged in from disk on each request (over 7 GB of block reads during the
+test). The same code runs search in 3.1 s natively on the CPU.
+
 Semantic cache check (bge-base query vectors, 10 paraphrase pairs and 10 near-miss pairs written by hand):
 paraphrases cosine median 0.900 (min 0.842); near-misses median 0.912 (max 0.989, "adults over 75" vs
 "under 75"). At 0.94: 3 paraphrases served, 1 near-miss wrongly served; at 0.97: 0 and 1. The semantic cache
