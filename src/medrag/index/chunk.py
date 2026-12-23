@@ -308,9 +308,9 @@ def build_chunks(
     fp = fingerprint(str(corpus_manifest["fingerprint"]), cfg, tokenizer)
     existing = read_manifest(out_dir)
     if not force and existing and existing.get("fingerprint") == fp:
-        outputs = existing.get("outputs", [])
-        assert isinstance(outputs, list)
-        if all((out_dir / o["path"]).exists() for o in outputs):
+        done = existing.get("outputs", [])
+        assert isinstance(done, list)
+        if all((out_dir / o["path"]).exists() for o in done):
             log.info("chunk.up_to_date", extra={"fields": {"out": str(out_dir)}})
             return ChunkResult(out_dir, True, existing, time.perf_counter() - start)
 

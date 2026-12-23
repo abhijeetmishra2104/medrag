@@ -23,6 +23,7 @@ from medrag.logs import configure_logging
 from medrag.trainset.cli import app as trainset_app
 
 if TYPE_CHECKING:
+    from medrag.llm.base import Message
     from medrag.rag import RAGResult
 
 app = typer.Typer(
@@ -85,7 +86,7 @@ def llm(
     except LLMError as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
-    messages = [{"role": "system", "content": system}] if system else []
+    messages: list[Message] = [{"role": "system", "content": system}] if system else []
     messages.append({"role": "user", "content": prompt})
 
     start = time.perf_counter()
@@ -291,7 +292,7 @@ def search(
     elapsed = time.perf_counter() - start
     for rank, h in enumerate(hits, 1):
         m = h.metadata
-        types = ", ".join(t for t in m.get("publication_types", []) if t != "Journal Article")  # type: ignore[union-attr]
+        types = ", ".join(t for t in m.get("publication_types", []) if t != "Journal Article")
         typer.secho(
             f"{rank:>2}. {h.score:.3f}  PMID {h.pmid}  ({m.get('year')}, {m.get('journal')})",
             bold=True,

@@ -76,7 +76,7 @@ class Extracted:
                 return False
             if self.year_max is not None and year > self.year_max:
                 return False
-        types = set(chunk.metadata.get("publication_types") or [])  # type: ignore[arg-type]
+        types = set(chunk.metadata.get("publication_types") or [])  # type: ignore[call-overload]
         return not self.publication_types or bool(types & set(self.publication_types))
 
 
@@ -107,7 +107,7 @@ def promote(
 
 
 def is_high_evidence(chunk: ScoredChunk) -> bool:
-    return bool(set(chunk.metadata.get("publication_types") or []) & EVIDENCE_TYPES)  # type: ignore[arg-type]
+    return bool(set(chunk.metadata.get("publication_types") or []) & EVIDENCE_TYPES)  # type: ignore[call-overload]
 
 
 class MetadataRetriever:

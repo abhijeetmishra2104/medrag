@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -39,6 +40,7 @@ def citation_numbers(text: str) -> list[int]:
     for match in _BRACKET.finditer(text):
         for part in re.split(r"\s*[,;]\s*", match.group(1)):
             ends = [int(x) for x in re.split(rf"\s*[{_DASHES}]\s*", part)]
+            numbers: Sequence[int]
             if len(ends) == 2 and 0 <= ends[1] - ends[0] <= _MAX_RANGE:
                 numbers = range(ends[0], ends[1] + 1)
             else:

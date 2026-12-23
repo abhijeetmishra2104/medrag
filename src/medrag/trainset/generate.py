@@ -143,10 +143,10 @@ def run(args: argparse.Namespace) -> None:
     if args.limit:
         rows = rows[: args.limit]
     if args.resume_from:
-        for f in sorted(Path(args.resume_from).glob("queries-*.jsonl")):
-            if not (out / f.name).exists():
-                shutil.copy2(f, out / f.name)
-                print("copied", f.name, flush=True)
+        for prev in sorted(Path(args.resume_from).glob("queries-*.jsonl")):
+            if not (out / prev.name).exists():
+                shutil.copy2(prev, out / prev.name)
+                print("copied", prev.name, flush=True)
 
     tok = AutoTokenizer.from_pretrained(args.model)
     complete = _vllm(args, tok) if args.backend == "vllm" else _hf(args, tok)

@@ -57,7 +57,7 @@ class Passage:
     def study_types(self) -> list[str]:
         """Publication types worth showing ("Randomized Controlled Trial", "Meta-Analysis", ...)."""
         types = self.metadata.get("publication_types") or []
-        return [str(t) for t in types if t != "Journal Article"]  # type: ignore[union-attr]
+        return [str(t) for t in types if t != "Journal Article"]  # type: ignore[attr-defined]
 
     @property
     def url(self) -> str:

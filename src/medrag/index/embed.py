@@ -258,7 +258,7 @@ def read_vectors(vectors_dir: Path, batch_size: int = 5_000):  # -> Iterator[pa.
     m = read_manifest(vectors_dir)
     if m is None:
         raise FileNotFoundError(f"no vector manifest in {vectors_dir}; run the embedding job first")
-    for shard in m["outputs"]:  # type: ignore[union-attr]
+    for shard in m["outputs"]:  # type: ignore[attr-defined]
         yield from pq.ParquetFile(vectors_dir / shard["path"]).iter_batches(batch_size=batch_size)
 
 

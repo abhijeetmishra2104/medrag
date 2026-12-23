@@ -26,6 +26,7 @@ import shutil
 import time
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -62,13 +63,14 @@ class RerankConfig:
 
 def validation_rerank_set(rows: list[dict], negatives: int = 10) -> EvalSet:
     """Synthetic validation: the positive and the hard negatives of each query, to be re-ordered."""
-    es = EvalSet("validation_rerank", {}, pool={})
+    pool: dict[str, list[int]] = {}
+    es = EvalSet("validation_rerank", {}, pool=pool)
     for r in rows:
         negs = r["negative_point_ids"][:negatives]
         es.queries[r["qid"]] = r["query"]
-        es.pool[r["qid"]] = [*negs, r["positive_point_id"]]  # positive last: ties never favour it
+        pool[r["qid"]] = [*negs, r["positive_point_id"]]  # positive last: ties never favour it
         es.grades[r["qid"]] = {r["pmid"]: 2}
-        for p in es.pool[r["qid"]]:
+        for p in pool[r["qid"]]:
             es.pmid_of[p] = p // 1000
     return es
 
@@ -83,8 +85,8 @@ def rerank_scores(es: EvalSet, predict, batch_size: int = 64) -> dict:
         s = np.asarray(predict([(es.queries[q], es.corpus[p]) for p in pool]), dtype=np.float32)
         order = [pool[i] for i in np.argsort(-s.reshape(-1), kind="stable")]
         ranked[q] = [int(x) for x in dedupe(es.pmid_of[p] for p in order)]
-    out = score_rankings(es, ranked)
-    out["pairs"] = sum(len(v) for v in es.pool.values())  # type: ignore[union-attr]
+    out: dict[str, Any] = score_rankings(es, ranked)
+    out["pairs"] = int(np.sum([len(v) for v in (es.pool or {}).values()]))
     out["seconds"] = round(time.perf_counter() - t0, 1)
     return out
 
@@ -203,7 +205,7 @@ def _train(cfg: RerankConfig, args, sets: dict[str, EvalSet], run_dir: Path, dev
     }[cfg.loss]()
 
     gold = sets["golden_dev_rerank"]
-    samples = []
+    samples: list[dict[str, Any]] = []
     for q, pool in gold.pool.items():  # type: ignore[union-attr]
         rel = {pm for pm, g in gold.grades[q].items() if g >= 1}
         pos = [gold.corpus[p] for p in pool if gold.pmid_of[p] in rel]

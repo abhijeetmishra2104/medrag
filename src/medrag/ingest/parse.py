@@ -199,7 +199,7 @@ def iter_pubmed(source: str | Path | IO[bytes]) -> Iterator[Citation | Deletion]
         path = Path(source)
         opener = gzip.open if path.suffix == ".gz" else open
         with opener(path, "rb") as stream:
-            yield from iter_pubmed(stream)
+            yield from iter_pubmed(stream)  # type: ignore[arg-type]
         return
 
     root: ET.Element | None = None

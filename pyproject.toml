@@ -39,6 +39,7 @@ serve = [
 [dependency-groups]
 dev = [
     "kaggle>=2.2.5",
+    "mypy>=2.5.0",
     "pytest>=8.3",
     "ruff>=0.6",
     "six>=1.17.0",
@@ -67,3 +68,10 @@ max-line-length = 110
 testpaths = ["tests"]
 addopts = "-q"
 markers = ["network: test needs a live provider (skipped unless MEDRAG_NETWORK_TESTS=1)"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/medrag"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = false

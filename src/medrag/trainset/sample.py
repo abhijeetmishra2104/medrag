@@ -207,7 +207,7 @@ def sample_passages(
     mesh_by_topic: dict[int, Counter] = defaultdict(Counter)
     overall: Counter = Counter()
     corpus_counts: dict[str, Counter] = {"topic": Counter(), "ptype": Counter(), "year": Counter()}
-    skipped = Counter()
+    skipped: Counter = Counter()
     for o in manifest["outputs"]:
         for b in pq.ParquetFile(chunks_dir / o["path"]).iter_batches(10_000, columns=cols):
             d = b.to_pydict()

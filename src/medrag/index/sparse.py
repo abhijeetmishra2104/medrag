@@ -23,7 +23,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -187,7 +187,7 @@ class BM25Index:
         if not meta_path.exists():
             raise FileNotFoundError(f"no BM25 index at {path} (run `medrag bm25-index`)")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        mode = "r" if mmap else None
+        mode: Literal["r"] | None = "r" if mmap else None
         arrays = {name: np.load(path / f"{name}.npy", mmap_mode=mode) for name in cls.ARRAYS}
         vocab = json.loads((path / "vocab.json").read_text(encoding="utf-8"))
         return cls(

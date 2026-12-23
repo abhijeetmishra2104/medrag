@@ -93,7 +93,7 @@ def _score(cfg: RunConfig, model, sets: dict[str, EvalSet], device: str) -> dict
 def _train(cfg: RunConfig, args, sets: dict[str, EvalSet], run_dir: Path, device: str) -> tuple:
     import torch
     from datasets import Dataset
-    from sentence_transformers import (
+    from sentence_transformers import (  # type: ignore[attr-defined]
         SentenceTransformer,
         SentenceTransformerTrainer,
         SentenceTransformerTrainingArguments,

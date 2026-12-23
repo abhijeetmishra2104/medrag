@@ -13,6 +13,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -82,7 +83,7 @@ class PubMedDownloader:
         self.base_url = base_url.rstrip("/") + "/"
         self.dest_dir = dest_dir
         self.retry = retry or RetryPolicy(max_attempts=5, base_delay_s=2.0, max_delay_s=60.0)
-        self._sleep_kwargs = {"sleep": sleep} if sleep else {}
+        self._sleep_kwargs: dict[str, Any] = {"sleep": sleep} if sleep else {}
         self.limiter = RateLimiter(requests_per_minute, burst=1, **self._sleep_kwargs)
         self.client = client or httpx.Client(
             headers={"User-Agent": USER_AGENT},

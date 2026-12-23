@@ -76,7 +76,9 @@ class Comparison:
         return self.p_value < 0.05
 
 
-def _paired(a: Sequence[float], b: Sequence[float]) -> tuple[np.ndarray, np.ndarray]:
+def _paired(
+    a: Sequence[float] | np.ndarray, b: Sequence[float] | np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     if len(a) != len(b):
         raise ValueError("paired comparison needs one value per question from each configuration")
     x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
@@ -85,7 +87,11 @@ def _paired(a: Sequence[float], b: Sequence[float]) -> tuple[np.ndarray, np.ndar
 
 
 def paired_permutation_test(
-    a: Sequence[float], b: Sequence[float], *, resamples: int = DEFAULT_RESAMPLES, seed: int = 0
+    a: Sequence[float] | np.ndarray,
+    b: Sequence[float] | np.ndarray,
+    *,
+    resamples: int = DEFAULT_RESAMPLES,
+    seed: int = 0,
 ) -> float:
     """Two-sided p-value for "A and B are equally good", by random sign flips.
 

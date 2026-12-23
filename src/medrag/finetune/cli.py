@@ -52,20 +52,21 @@ def pool(
             if int(pmid) in labelled:
                 chunks_of.setdefault(int(pmid), []).append(int(pid))
 
-    es = EvalSet(f"golden_{split}_pool", {i.id: i.question for i in items}, pool={})
+    pool: dict[str, list[int]] = {}
+    es = EvalSet(f"golden_{split}_pool", {i.id: i.question for i in items}, pool=pool)
     for i in items:
         c = cands[i.id]
         ids = list(dict.fromkeys([*c["dense_ids"], *c["bm25_ids"]]))
         for pmid in qr.get(i.id, {}):
             ids.extend(chunks_of.get(int(pmid), []))
         ids = list(dict.fromkeys(ids))
-        es.pool[i.id] = ids
+        pool[i.id] = ids
         es.grades[i.id] = {int(p): int(g) for p, g in qr.get(i.id, {}).items()}
         for p in ids:
             es.pmid_of[p] = p // 1000
     out.parent.mkdir(parents=True, exist_ok=True)
     es.save(out)
-    sizes = [len(v) for v in es.pool.values()]
+    sizes = [len(v) for v in pool.values()]
     typer.echo(
         f"{len(items)} {split} questions, pool {min(sizes)}-{max(sizes)} chunks per question, "
         f"{len(es.pmid_of):,} distinct chunks -> {out}"
@@ -91,13 +92,14 @@ def rerank_set(
     out = out or FT / f"golden_{split}_rerank{depth}.json"
     d = json.loads(pool_file.read_text())
     cands = candidates.load(FT / f"golden_{split}_candidates")
-    es = EvalSet(f"golden_{split}_rerank", d["queries"], pool={})
+    pool: dict[str, list[int]] = {}
+    es = EvalSet(f"golden_{split}_rerank", d["queries"], pool=pool)
     for q in d["queries"]:
         c = cands[q]
         dense = list(zip(c["dense_ids"], c["dense_scores"], strict=True))
         bm25 = list(zip(c["bm25_ids"], c["bm25_scores"], strict=True))
         top = [int(pid) for pid, _ in weighted(dense, bm25, alpha)[:depth]]
-        es.pool[q] = top
+        pool[q] = top
         es.grades[q] = {int(p): int(g) for p, g in d["grades"][q].items()}
         for p in top:
             es.pmid_of[p] = p // 1000

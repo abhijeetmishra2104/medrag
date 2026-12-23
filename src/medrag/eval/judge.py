@@ -75,7 +75,7 @@ class Judge:
 
     def _ask(self, prompt: EvalPrompt, **fields: object) -> Verdict:
         self.calls += 1
-        tag = {"judge": self.name, "prompt": f"{prompt.id}@{prompt.sha}"}
+        tag: dict[str, Any] = {"judge": self.name, "prompt": f"{prompt.id}@{prompt.sha}"}
         try:
             reply = self.llm.generate(
                 prompt.render(**fields),

@@ -112,7 +112,7 @@ def _aligned_batches(
     if vm["chunks_fingerprint"] != cm["fingerprint"]:
         raise ValueError("vectors were made from different chunks; re-run the embedding job")
     dim = int(vm["dim"])  # type: ignore[call-overload]
-    for shard in vm["outputs"]:  # type: ignore[union-attr]
+    for shard in vm["outputs"]:  # type: ignore[attr-defined]
         rows = int(shard["rows"])
         chunk_file = pq.ParquetFile(chunks_dir / shard["path"])
         vec_file = pq.ParquetFile(vectors_dir / shard["path"])
@@ -163,7 +163,7 @@ def load(
     for payloads, vecs, ids in _aligned_batches(chunks_dir, vectors_dir, batch_size):
         client.upsert(
             cfg.collection,
-            points=qm.Batch(ids=ids, vectors=vecs.tolist(), payloads=payloads),
+            points=qm.Batch(ids=list(ids), vectors=vecs.tolist(), payloads=payloads),
             wait=True,  # back-pressure: never queue more than one batch inside Qdrant
         )
         points += len(ids)

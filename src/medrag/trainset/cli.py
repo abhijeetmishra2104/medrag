@@ -316,7 +316,8 @@ def export(
     rows = {r["qid"]: r for r in _kept_after_roundtrip(job, roundtrip_col, roundtrip_k)}
     pairs = {r["qid"]: r for r in pq.read_table(base / "ce_input" / "pairs.parquet").to_pylist()}
     rule = NegativeRule(skip_top, abs_threshold, margin, keep)
-    out, drops, scored = [], Counter(), set()
+    out, scored = [], set()
+    drops: Counter = Counter()
     for f in sorted((base / "ce_scores").glob("scores-*.parquet")):
         for sc in pq.read_table(f).to_pylist():
             r, p = rows.get(sc["qid"]), pairs[sc["qid"]]
@@ -364,7 +365,8 @@ def export(
         r["negatives"] = [texts[p] for p in r["negative_point_ids"]]
     report = check_leaks(out, held)
     if not report.ok:
-        raise typer.Exit(f"LEAK: {report.pmid_leaks[:5]} {report.query_leaks[:5]}")
+        typer.secho(f"LEAK: {report.pmid_leaks[:5]} {report.query_leaks[:5]}", fg="red", err=True)
+        raise typer.Exit(1)
     cols = [
         "qid", "split", "style", "query", "chunk_id", "pmid", "positive", "positive_point_id",
         "positive_score", "negatives", "negative_point_ids", "negative_pmids", "negative_scores",
@@ -447,7 +449,7 @@ def push(
         (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))
         kaggle = str(Path(".venv/bin/kaggle"))
         status = subprocess.run(
-            [kaggle, "datasets", "status", meta["id"]], capture_output=True, text=True
+            [kaggle, "datasets", "status", str(meta["id"])], capture_output=True, text=True
         )
         if status.returncode == 0 and "ready" in status.stdout.lower():
             subprocess.run(

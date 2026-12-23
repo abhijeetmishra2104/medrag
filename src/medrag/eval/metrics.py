@@ -15,9 +15,10 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
-Grades = Mapping[int | str, int]
-"""Document id -> relevance grade for one question."""
+Grades = Mapping[Any, int]
+"""Document id (an int or a str) -> relevance grade for one question."""
 
 
 def dedupe(ids: Iterable[int | str]) -> list[int | str]:

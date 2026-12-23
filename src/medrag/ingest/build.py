@@ -178,7 +178,7 @@ def is_up_to_date(out_dir: Path, expected_fingerprint: str) -> dict[str, object]
     manifest = json.loads(path.read_text())
     if manifest.get("fingerprint") != expected_fingerprint:
         return None
-    for shard in manifest.get("outputs", []):  # type: ignore[union-attr]
+    for shard in manifest.get("outputs", []):
         file = out_dir / shard["path"]
         if not file.exists() or _sha256(file) != shard["sha256"]:
             return None

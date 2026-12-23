@@ -375,4 +375,4 @@ def load_settings(
                 YamlConfigSettingsSource(settings_cls, yaml_file=yaml_path),
             )
 
-    return _Settings(_env_file=env_file, **overrides)  # type: ignore[call-arg]
+    return _Settings(_env_file=env_file, **overrides)  # type: ignore[call-arg,arg-type]
