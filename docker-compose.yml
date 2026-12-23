@@ -1,4 +1,6 @@
-# Local services. Start with `make qdrant-up`; data lives in a Docker volume, not in the repo.
+# Local services. `docker compose up` starts the vector store and the API (demo page at
+# http://localhost:8000). `make qdrant-up` starts only the store. Data lives in Docker volumes and in
+# ./data (built by the indexing commands), never in the image.
 services:
   qdrant:
     image: qdrant/qdrant:v1.20.3
@@ -13,5 +15,28 @@ services:
     mem_limit: 3g      # the index must fit well inside an 8 GB laptop
     restart: unless-stopped
 
+  api:
+    build: .
+    image: medrag-api:latest
+    container_name: medrag-api
+    depends_on:
+      - qdrant
+    ports:
+      - "${MEDRAG_API_PORT:-8000}:8000"   # host port: MEDRAG_API_PORT=8080 docker compose up
+    env_file:
+      - path: .env      # API keys (GROQ_API_KEY, NVIDIA_API_KEY, GEMINI_API_KEY); optional
+        required: false
+    environment:
+      MEDRAG_INDEX__QDRANT_URL: http://qdrant:6333
+      MEDRAG_RAG__TRACE_PATH: /app/artifacts/traces/rag.jsonl
+    volumes:
+      - ./data/bm25:/app/data/bm25:ro
+      - ./data/abbrev:/app/data/abbrev:ro
+      - hf_models:/models                  # downloaded models survive restarts
+      - api_artifacts:/app/artifacts       # traces and feedback
+    restart: unless-stopped
+
 volumes:
   qdrant_storage:
+  hf_models:
+  api_artifacts:
