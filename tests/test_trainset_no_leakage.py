@@ -5,6 +5,7 @@ filter questions, PubMedQA, BEIR), not read from the file the build wrote, so a 
 itself. Skipped when the dataset has not been built on this machine (it is not in git).
 """
 
+import subprocess
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -26,6 +27,12 @@ pytestmark = pytest.mark.skipif(
     not (FINAL / "train.parquet").exists(), reason="training data not built here"
 )
 
+# The relevance labels as they were when the training data was built (the last label commit before it).
+# Labels keep growing afterwards: scoring a model trained on this data means judging the papers it brings
+# into a top 10, and those include papers it saw in training. Such later labels describe the evaluation,
+# not the training data, so the check uses the labels the build had to respect.
+LABELS_AT_BUILD = "5910a6c"
+
 
 @pytest.fixture(scope="module")
 def rows() -> list[dict]:
@@ -36,11 +43,26 @@ def rows() -> list[dict]:
     return out
 
 
+def _at_build(rel: str, tmp: Path) -> Path:
+    out = tmp / rel.replace("/", "_")
+    shown = subprocess.run(
+        ["git", "show", f"{LABELS_AT_BUILD}:{rel}"], cwd=ROOT, capture_output=True, text=True
+    )
+    if shown.returncode != 0:
+        pytest.skip(f"git history not available: {shown.stderr.strip()[:100]}")
+    out.write_text(shown.stdout, encoding="utf-8")
+    return out
+
+
 @pytest.fixture(scope="module")
-def eval_pmids() -> set[int]:
+def eval_pmids(tmp_path_factory) -> set[int]:
+    tmp = tmp_path_factory.mktemp("labels")
     pmids = golden_pmids(
-        EVAL / "golden" / "golden_v1.jsonl",
-        [EVAL / "golden" / "qrels_v1.jsonl", EVAL / "filters" / "qrels_filters_v1.jsonl"],
+        _at_build("eval/golden/golden_v1.jsonl", tmp),
+        [
+            _at_build("eval/golden/qrels_v1.jsonl", tmp),
+            _at_build("eval/filters/qrels_filters_v1.jsonl", tmp),
+        ],
     )
     pmids |= pubmedqa_pmids(ROOT / "data" / "pubmedqa")
     held_file = ROOT / "data" / "trainset" / "held_out.json"
