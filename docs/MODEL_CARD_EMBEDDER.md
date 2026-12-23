@@ -37,6 +37,7 @@ test, so MedRAG does not use it.** It is published as the record of the experime
 | Golden test questions (108), candidate pool, nDCG@10 | 0.8774 | 0.8727 | −0.0046 [−0.0200, +0.0102], p 0.548 |
 | Golden test, full corpus, dense, nDCG@10 | 0.866 | 0.871 | +0.006 [−0.010, +0.021], p 0.487 |
 | Golden test, full corpus, hybrid + MedCPT rerank, nDCG@10 | 0.880 | 0.887 | +0.007 [−0.002, +0.018], p 0.143 |
+| Same, every top-20 paper judged (final_v2, 9,944 labels) | 0.859 | 0.865 | +0.006 [−0.002, +0.016], p 0.166 |
 | SciFact, dense, nDCG@10 | 0.7417 | 0.7440 | +0.0022, p 0.809 |
 | NFCorpus, dense, nDCG@10 | 0.3742 | 0.3833 | +0.0090, p 0.137 |
 | TREC-COVID, dense, nDCG@10 | 0.7818 | 0.7375 | −0.0443 [−0.0765, −0.0148], p 0.005 |

@@ -40,9 +40,10 @@ relevance labels. Paired differences with the 95% bootstrap interval and permuta
 |---|---|---|---|---|---|
 | Golden dev (70) | 0.8348 | 0.8460 | 0.7980 | 0.8179 | −0.0280 [−0.0476, −0.0100], p 0.005 |
 | Golden test (108), full corpus | 0.870 | 0.880 | not run | 0.866 | −0.014 [−0.028, −0.001], p 0.036 |
+| Golden test (108), every top-20 paper judged | 0.850 | 0.859 | not run | 0.845 | −0.014 [−0.027, −0.001], p 0.038 |
 
 All numbers and the commands that produced them: `docs/RESULTS.md`, sections "Fine-tuned reranker" and
-"Ablation summary" (final_v1).
+"Ablation summary" (final_v1; final_v2 for the row with every top-20 paper judged).
 
 ## Limitations
 
