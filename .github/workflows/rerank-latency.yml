@@ -12,7 +12,7 @@ on:
         description: Rerank depths
         default: "10,20,30"
       int8:
-        description: Dynamic int8 quantisation of the cross-encoder
+        description: Also time int8 (after float32, same machine) and use int8 in the quality run
         type: boolean
         default: false
       quality:

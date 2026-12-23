@@ -486,6 +486,18 @@ def run(
     typer.secho("Gate passed.", fg=typer.colors.GREEN)
 
 
+def _cpu_name() -> str:
+    import platform
+
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
 @app.command()
 def latency(
     work: Path = WORK,
@@ -499,8 +511,13 @@ def latency(
     out: Annotated[Path, typer.Option(help="Where to write the timings.")] = Path(
         "artifacts/gate/rerank_latency.json"
     ),
+    both: Annotated[
+        bool, typer.Option(help="Time float32 and int8 (dynamic quantisation) one after the other.")
+    ] = False,
 ) -> None:
-    """Time the cross-encoder per question on the fixture's first-stage candidates (CPU only)."""
+    """Time the cross-encoder per question on the fixture's first-stage candidates (CPU only).
+
+    Float32 always; int8 too with ``--both`` or ``retrieval.rerank.quantize``."""
     import statistics
 
     import torch
@@ -516,27 +533,31 @@ def latency(
     items = [i for i in dev_items() if i.expected == "answer"]
     ds = [int(d) for d in depths.split(",")]
     cands = {i.id: first.search(i.question, max(ds)) for i in items}
-    ce = CrossEncoderReranker(name, "cpu", r.batch_size, r.max_length, quantize=r.quantize)
-    for i in items[:3]:  # warm-up
-        ce.score(i.question, [passage_text(h) for h in cands[i.id][:10]])
     result: dict[str, Any] = {
         "model": name,
         "threads": threads,
-        "int8": ce.quantized,
+        "cpu": _cpu_name(),
         "questions": len(items),
     }
-    for d in ds:
-        times = []
-        for i in items:
-            texts = [passage_text(h) for h in cands[i.id][:d]]
-            t0 = time.perf_counter()
-            ce.score(i.question, texts)
-            times.append(1000 * (time.perf_counter() - t0))
-        times.sort()
-        result[f"@{d}"] = {
-            "p50_ms": round(statistics.median(times), 1),
-            "p95_ms": round(times[round(0.95 * (len(times) - 1))], 1),
-        }
-        typer.echo(f"{name} depth {d}: {result[f'@{d}']}")
+    # Both precisions in one process on one machine: shared CI runners differ a lot from run to run.
+    for quantize in sorted({False, r.quantize or both}):
+        ce = CrossEncoderReranker(name, "cpu", r.batch_size, r.max_length, quantize=quantize)
+        tag = "int8" if ce.quantized else "fp32"
+        for i in items[:3]:  # warm-up
+            ce.score(i.question, [passage_text(h) for h in cands[i.id][:10]])
+        for d in ds:
+            times = []
+            for i in items:
+                texts = [passage_text(h) for h in cands[i.id][:d]]
+                t0 = time.perf_counter()
+                ce.score(i.question, texts)
+                times.append(1000 * (time.perf_counter() - t0))
+            times.sort()
+            result[f"{tag}@{d}"] = {
+                "p50_ms": round(statistics.median(times), 1),
+                "p95_ms": round(times[round(0.95 * (len(times) - 1))], 1),
+            }
+            typer.echo(f"{name} {tag} depth {d}: {result[f'{tag}@{d}']}")
+        del ce
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2))
