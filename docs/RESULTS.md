@@ -216,6 +216,25 @@ Command: `uv run medrag eval ablation --grid evidence_dev --split dev --reuse --
 | + evidence ordering, 5 places | 0.785 [0.746, 0.823] | 0.658 [0.588, 0.730] | 0.762 [0.704, 0.820] | -0.021* [-0.037, -0.007] p 0.001 | -0.050* [-0.078, -0.024] p 0.000 | +0.000 [+0.000, +0.001] p 1.000 | +0.000 [+0.000, +0.001] p 1.000 | 1.000 |
 
 
+## Training data for fine-tuning
+
+Details and examples: `docs/TRAINING_DATA_CARD.md`. Commit `133218f`, 2026-12-23.
+
+| Measurement | Value | Command |
+|---|---|---|
+| Passages sampled (stratified, one per paper) | 24,000 of 262,896 eligible | `uv run medrag trainset sample` |
+| Queries generated (Qwen3-4B-Instruct-2507, 3 styles) | 72,000; 11.13 GPU hours on Kaggle T4 (transformers, fp16) | `scripts/kaggle_generate.py run --plan full` |
+| Kept by the rule checks | 69,472 (96.5%) | `uv run medrag trainset filter --job full` |
+| Own paper in hybrid top 1 / 20 (round trip) | 0.882 / 0.988 | `uv run medrag trainset roundtrip --job full` |
+| Rows written (train / validation) | 64,554 / 3,430 | `uv run medrag trainset export --job full --abs-threshold 0 --margin 0` |
+| Held-out PMIDs found in training / evaluation questions found | 0 / 0 | `uv run pytest tests/test_trainset_no_leakage.py` |
+| MedCPT scoring of 1,442,070 pairs | 1.36 GPU hours (2× T4, fp16) | `scripts/kaggle_ce_score.py run` |
+| Raw candidates judged to answer the query (150 queries, 900 candidates) | 6.2% (partly relevant 30.7%) | `scripts/judge_negatives.py label --job full` |
+| Kept negatives judged to answer the query (logit < 0 and below the positive) | 1.3% (partly relevant 19.9%), 68.1% kept | `scripts/judge_negatives.py report --job full` |
+| Same, skipping the top 3 ranks instead | 3.9%, 67.8% kept | same |
+| Positives judged to answer their query | 147 / 150 (3 partly) | same |
+| Manual audit, 100 training rows (model reviewer standing in for the owner) | good 90, borderline 10, bad 0; good share 0.90 [0.83, 0.95] | `scripts/audit_training_pairs.py report` |
+
 ## Local language model speed (Apple M3, 8 GB RAM)
 
 One retrieval-style prompt (two abstracts and a question, about 260 prompt tokens), temperature 0, three
