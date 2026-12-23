@@ -72,6 +72,39 @@ def pool(
     )
 
 
+@app.command("rerank-set")
+def rerank_set(
+    split: str = "dev",
+    depth: int = 30,
+    alpha: float = 0.6,
+    pool_file: Annotated[
+        Path | None, typer.Option(help="pool built by `pool` (default by split)")
+    ] = None,
+    out: Path | None = None,
+) -> None:
+    """Each golden question's first-stage top ``depth`` chunks (default hybrid: weighted fusion of the
+    baseline dense and BM25 top 100), for scoring rerankers. Reuses the candidates saved by ``pool``."""
+    from medrag.index.hybrid import weighted
+    from medrag.trainset import candidates
+
+    pool_file = pool_file or FT / f"golden_{split}_pool.json"
+    out = out or FT / f"golden_{split}_rerank{depth}.json"
+    d = json.loads(pool_file.read_text())
+    cands = candidates.load(FT / f"golden_{split}_candidates")
+    es = EvalSet(f"golden_{split}_rerank", d["queries"], pool={})
+    for q in d["queries"]:
+        c = cands[q]
+        dense = list(zip(c["dense_ids"], c["dense_scores"], strict=True))
+        bm25 = list(zip(c["bm25_ids"], c["bm25_scores"], strict=True))
+        top = [int(pid) for pid, _ in weighted(dense, bm25, alpha)[:depth]]
+        es.pool[q] = top
+        es.grades[q] = {int(p): int(g) for p, g in d["grades"][q].items()}
+        for p in top:
+            es.pmid_of[p] = p // 1000
+    es.save(out)
+    typer.echo(f"{len(es.queries)} {split} questions x {depth} chunks -> {out}")
+
+
 @app.command()
 def summary(
     runs: Annotated[Path, typer.Argument(help="folder with <run>/metrics.json")] = FT / "runs",

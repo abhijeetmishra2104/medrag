@@ -67,13 +67,16 @@ def stable_unit(key: str, seed: int = 0) -> float:
     return int.from_bytes(h[:8], "big") / 2**64
 
 
-def load_rows(path: str | Path, limit: int | None = None, seed: int = 0) -> list[dict]:
+def load_rows(
+    path: str | Path, limit: int | None = None, seed: int = 0, extra: Iterable[str] = ()
+) -> list[dict]:
     """Rows of an id-only split file; ``limit`` keeps a fixed random subset (whole passages kept together).
 
     Subsets are nested: the 5,000-row subset is inside the 20,000-row subset, so a learning curve compares
     more data with the same data plus more, not with different data.
     """
     cols = ["qid", "style", "query", "chunk_id", "pmid", "positive_point_id", "negative_point_ids"]
+    cols += list(extra)
     rows = pq.read_table(path, columns=cols).to_pylist()
     if limit is not None and limit < len(rows):
         rows.sort(key=lambda r: (stable_unit(r["chunk_id"], seed), r["qid"]))
