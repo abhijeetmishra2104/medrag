@@ -124,7 +124,7 @@ retrieval:
   rerank:
     enabled: true             # cross-encoder over the first stage's top `depth` chunks
     model: ncbi/MedCPT-Cross-Encoder   # beat bge-reranker-base and MiniLM on dev (both made rankings worse)
-    depth: 30                 # 30 vs 50: same quality on dev, 2.0 s vs 3.5 s per question on the laptop
+    depth: 10                 # rerank fewer candidates: about 3x less cross-encoder work per question
     device: null              # null = mps if available, else cpu
     batch_size: 16
     max_length: 512
