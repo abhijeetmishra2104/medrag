@@ -298,6 +298,9 @@ class ServeSettings(BaseModel):
     """Longest wait for a retrieval slot before answering 503 "busy"."""
     token_timeout_s: float = Field(default=60.0, gt=0)
     """Longest wait for the next piece of the answer."""
+    daily_answer_cap: int | None = Field(default=None, ge=0)
+    """Most new (not cached) language-model answers per UTC day, for a public demo on free quotas. After
+    that, questions get the papers without a written answer. None: no cap."""
     feedback_path: Path = Path("artifacts/feedback/feedback.jsonl")
     cors_origins: list[str] = Field(default_factory=list)
 

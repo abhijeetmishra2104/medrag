@@ -339,3 +339,83 @@ def test_llm_rate_limiter_expected_wait_takes_nothing():
     assert lim.expected_wait(2) == 0.0 and lim.expected_wait(2) == 0.0
     lim.acquire(2)
     assert lim.expected_wait(1) == 1.0
+
+
+def test_daily_cap_counts_per_utc_day():
+    from medrag.serve.resilience import DailyCap
+
+    now = [1_700_000_000.0]
+    cap = DailyCap(2, clock=lambda: now[0])
+    assert cap.take() and cap.take() and not cap.take() and cap.remaining == 0
+    now[0] += 86_400
+    assert cap.remaining == 2 and cap.take() and cap.remaining == 1
+
+
+def test_daily_cap_returns_the_papers_with_a_quota_message():
+    from medrag.serve.app import QUOTA_USED
+    from medrag.serve.resilience import DailyCap
+
+    client = FakeClient("groq/m")
+    app, svc = make_app([client])
+    svc.daily = DailyCap(0)
+    with TestClient(app) as c:
+        events = sse_events(
+            c.post("/ask", json={"question": "Do statins help adults over 75?"}).text
+        )
+        health = c.get("/healthz").json()
+    done = events[-1][1]
+    assert done["degraded"] and done["answer"] == QUOTA_USED and client.calls == 0
+    assert events[1][1]["passages"] and health["daily_answers_left"] == 0
+
+
+def test_rate_limited_providers_get_a_friendly_message():
+    from medrag.serve.app import RATE_LIMITED, _rate_limited
+
+    assert _rate_limited(["groq/m: RateLimitError: 429 Too Many Requests"])
+    assert not _rate_limited(["groq/m: AuthenticationError: invalid key"])
+    assert not _rate_limited([])
+
+    class Limited(FakeClient):
+        def stream(self, messages, use_cache=True, **params):
+            self.calls += 1
+            raise RetryableError("429 rate limit reached for model")
+            yield ""  # a generator, like the real clients
+
+    app, _ = make_app([Limited("groq/m")])
+    with TestClient(app) as c:
+        done = sse_events(
+            c.post("/ask", json={"question": "Do statins help adults over 75?"}).text
+        )[-1][1]
+    assert done["degraded"] and done["answer"] == RATE_LIMITED
+
+
+def test_service_starts_in_the_background_and_reports_waking_up(monkeypatch):
+    import threading
+    import time
+
+    import medrag.serve.app as app_module
+
+    release = threading.Event()
+    _, ready = make_app([FakeClient("groq/m")])
+    ready.versions = {"index": "test"}
+
+    def slow_build(settings=None):
+        release.wait(5)
+        return ready
+
+    monkeypatch.setattr(app_module, "build_service", slow_build)
+    app = create_app()
+    with TestClient(app) as c:
+        h = c.get("/healthz")
+        assert h.status_code == 503 and h.json()["status"] == "starting"
+        r = c.post("/ask", json={"question": "Do statins help adults over 75?", "stream": False})
+        assert r.status_code == 503 and "waking up" in r.json()["detail"]
+        release.set()
+        for _ in range(50):
+            h = c.get("/healthz")
+            if h.status_code == 200:
+                break
+            time.sleep(0.05)
+        body = h.json()
+        assert body["status"] == "ok" and body["versions"] == {"index": "test"}
+        assert body["startup_s"] is not None

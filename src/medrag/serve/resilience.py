@@ -147,3 +147,37 @@ class RateLimiter:
                 return 0.0
             self._buckets[client] = (tokens, now)
             return (1 - tokens) / self.rate if self.rate > 0 else float("inf")
+
+
+class DailyCap:
+    """At most ``limit`` uses per UTC day, for a public demo that lives on free language-model quotas.
+
+    The count is in memory: a restart resets it, which is acceptable for a soft protection (the providers
+    have their own hard limits behind it).
+    """
+
+    def __init__(self, limit: int, clock: Any = time.time) -> None:
+        self.limit = limit
+        self.clock = clock
+        self._day = self._today()
+        self.used = 0
+        self._lock = threading.Lock()
+
+    def _today(self) -> str:
+        return time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+
+    def take(self) -> bool:
+        """Use one unit if any is left today."""
+        with self._lock:
+            today = self._today()
+            if today != self._day:
+                self._day, self.used = today, 0
+            if self.used >= self.limit:
+                return False
+            self.used += 1
+            return True
+
+    @property
+    def remaining(self) -> int:
+        with self._lock:
+            return self.limit if self._today() != self._day else max(0, self.limit - self.used)

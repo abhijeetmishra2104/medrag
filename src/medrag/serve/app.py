@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -42,7 +43,13 @@ from medrag.serve.guard import (
     unsupported_sentences,
 )
 from medrag.serve.metrics import Metrics
-from medrag.serve.resilience import AllProvidersFailed, CircuitBreaker, ProviderChain, RateLimiter
+from medrag.serve.resilience import (
+    AllProvidersFailed,
+    CircuitBreaker,
+    DailyCap,
+    ProviderChain,
+    RateLimiter,
+)
 
 log = get_logger(__name__)
 
@@ -50,6 +57,21 @@ DEGRADED = (
     "The language models are unavailable right now, so no answer was written. The papers below are the "
     "most relevant ones found for your question."
 )
+RATE_LIMITED = (
+    "The free language models are at their rate limit right now, so no answer was written. The papers "
+    "below are the most relevant ones found for your question. Please try again in a minute."
+)
+QUOTA_USED = (
+    "Today's free language-model quota for this demo is used up, so no answer was written. The papers "
+    "below are the most relevant ones found for your question. The quota resets at 00:00 UTC."
+)
+WAKING_UP = "The demo is waking up (loading its models and index). Please retry in a few seconds."
+
+
+def _rate_limited(errors: list[str]) -> bool:
+    """Every provider failed because of a rate limit or quota (not an outage or a bad key)."""
+    marks = ("429", "rate limit", "ratelimit", "quota", "moved back", "too many requests")
+    return bool(errors) and all(any(m in e.lower() for m in marks) for e in errors)
 
 
 class AskRequest(BaseModel):
@@ -85,6 +107,9 @@ class Service:
     retrieval_slots: int = 1
     queue_timeout_s: float = 20.0
     llm_disk_cache: bool = True
+    daily: DailyCap | None = None
+    versions: dict[str, str] = field(default_factory=dict)
+    startup_s: float | None = None
     _slots: asyncio.Semaphore | None = None
 
     async def run_model_work(self, fn: Callable[..., Any], *args: Any) -> Any:
@@ -127,11 +152,13 @@ def passages_payload(result: RAGResult) -> list[dict[str, Any]]:
     ]
 
 
-def done_payload(result: RAGResult, cached: str = "miss", degraded: bool = False) -> dict[str, Any]:
+def done_payload(
+    result: RAGResult, cached: str = "miss", degraded: bool = False, message: str | None = None
+) -> dict[str, Any]:
     return {
         "run_id": result.run_id,
         "status": result.status,
-        "answer": DEGRADED if degraded else result.answer,
+        "answer": (message or DEGRADED) if degraded else result.answer,
         "degraded": degraded,
         "citations": [{"number": c.number, "pmid": c.pmid} for c in result.citations],
         "issues": result.issues,
@@ -232,7 +259,13 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
     passages = passages_payload(result)
     yield "sources", {"passages": passages}
 
-    if prep.messages is None:
+    if prep.messages is not None and svc.daily is not None and not svc.daily.take():
+        m.guard.labels("daily_cap").inc()
+        result = await run_in_threadpool(
+            lambda: pipe.complete(prep, error="daily answer cap reached")
+        )
+        done = done_payload(result, degraded=True, message=QUOTA_USED)
+    elif prep.messages is None:
         result = await run_in_threadpool(pipe.complete, prep)
         done = done_payload(result)
     else:
@@ -245,6 +278,7 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
             )
         )
         degraded = False
+        message: str | None = None
         try:
             while True:
                 try:
@@ -261,6 +295,7 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
             for e in svc.chain.errors:
                 m.llm_failures.labels(e.split(":")[0]).inc()
             degraded = True
+            message = RATE_LIMITED if _rate_limited(svc.chain.errors) else None
             result.timings_ms["generate"] = round((time.perf_counter() - t_gen) * 1000, 1)
             result = await run_in_threadpool(lambda: pipe.complete(prep, error=err))
         if not degraded:
@@ -278,7 +313,7 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
             weak = sum(w.startswith("weakly supported") for w in result.warnings)
             if weak:
                 m.guard.labels("weakly_supported_sentence").inc(weak)
-        done = done_payload(result, degraded=degraded)
+        done = done_payload(result, degraded=degraded, message=message)
         cacheable = ("answered", "insufficient_evidence", "personal_advice")
         if not degraded and result.status in cacheable and result.ok:
             entry = {"passages": passages, "done": done}
@@ -298,17 +333,42 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if service is None:
-            app.state.svc = await run_in_threadpool(build_service, settings)
-        else:
-            app.state.svc = service
-        log.info("serve.ready", extra={"fields": {"version": app.state.svc.version}})
+        app.state.started = time.time()
+        app.state.svc = service
+        app.state.start_error = None
+        if service is not None:
+            yield
+            return
+
+        async def load() -> None:
+            # Built in the background so the port opens at once: a host that has just woken the app sees
+            # it answer (``/healthz`` says "starting", the page says "waking up") instead of timing out.
+            t = time.perf_counter()
+            try:
+                svc = await run_in_threadpool(build_service, settings)
+            except Exception as exc:
+                app.state.start_error = f"{type(exc).__name__}: {exc}"[:300]
+                log.exception("serve.start_failed")
+                return
+            svc.startup_s = round(time.perf_counter() - t, 1)
+            app.state.svc = svc
+            log.info(
+                "serve.ready",
+                extra={"fields": {"version": svc.version, "startup_s": svc.startup_s}},
+            )
+
+        app.state.loader = asyncio.create_task(load())
         yield
 
     app = FastAPI(title="MedRAG", version="0.1.0", lifespan=lifespan)
 
     def svc_of(request: Request) -> Service:
-        return request.app.state.svc
+        svc = request.app.state.svc
+        if svc is None:
+            if request.app.state.start_error:
+                raise HTTPException(500, "The service failed to start; see its logs.")
+            raise HTTPException(503, WAKING_UP, headers={"Retry-After": "10"})
+        return svc
 
     def limit(request: Request, svc: Service, endpoint: str) -> None:
         wait = svc.limiter.check(_client_id(request))
@@ -327,6 +387,16 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
 
     @app.get("/healthz")
     async def healthz(request: Request) -> JSONResponse:
+        if request.app.state.svc is None:
+            failed = request.app.state.start_error
+            return JSONResponse(
+                {
+                    "status": "failed" if failed else "starting",
+                    "uptime_s": round(time.time() - request.app.state.started, 1),
+                    **({"error": failed} if failed else {}),
+                },
+                status_code=503,
+            )
         svc = svc_of(request)
         states = svc.chain.states()
         for name, state in states.items():
@@ -336,7 +406,10 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
         body = {
             "status": "ok" if ok else "degraded",
             "version": svc.version,
+            "versions": svc.versions,
             "providers": states,
+            "startup_s": svc.startup_s,
+            "daily_answers_left": svc.daily.remaining if svc.daily is not None else None,
             **extra,
         }
         return JSONResponse(body, status_code=200 if extra.get("store", True) else 503)
@@ -504,6 +577,18 @@ def build_service(settings=None) -> Service:
             ",".join(f"{k}:{v}" for k, v in names.items()),
         ]
     )
+    from medrag import __version__
+
+    versions = {
+        "app": __version__,
+        "commit": os.environ.get("MEDRAG_COMMIT", "local")[:12],
+        "index": s.index.collection,
+        "embedder": s.index.embed_model,
+        "retrieval": s.retrieval.kind,
+        "reranker": rr.model if rr.enabled else "none",
+        "prompt": f"{pipeline.prompt.id}:{pipeline.prompt.sha}",
+        "llm": ",".join(f"{k}:{v}" for k, v in names.items()),
+    }
     semantic = None
     if sv.semantic_cache_threshold is not None:
         from medrag.index.embed import Embedder
@@ -533,4 +618,6 @@ def build_service(settings=None) -> Service:
         llm_disk_cache=sv.llm_disk_cache,
         queue_timeout_s=sv.queue_timeout_s,
         health=health,
+        daily=DailyCap(sv.daily_answer_cap) if sv.daily_answer_cap is not None else None,
+        versions=versions,
     )
