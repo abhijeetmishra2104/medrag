@@ -1,0 +1,125 @@
+"""Circuit breakers, the language-model fallback chain, and per-client rate limiting.
+
+**Circuit breaker.** After ``failures`` consecutive failures a provider is skipped ("open") for
+``reset_after_s`` seconds; then one trial request is let through ("half-open"): success closes the breaker,
+failure opens it again. A provider that is down costs one fast skip instead of a timeout per request.
+
+**Fallback chain.** Providers are tried in order (for example Groq → NVIDIA → Gemini), skipping open
+breakers. A provider may fail only before its first token: once text has reached the user, switching
+models mid-answer would mix two answers, so a failure after that ends the stream with an error. If every
+provider fails, the service still returns the retrieved sources, without an answer (graceful degradation).
+
+**Rate limiting.** A token bucket per client (API key or IP address) protects the free-tier LLM quota.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Iterator, Sequence
+from typing import Any
+
+from medrag.llm.base import LLMError, Message
+
+
+class CircuitBreaker:
+    def __init__(
+        self, failures: int = 3, reset_after_s: float = 60.0, clock=time.monotonic
+    ) -> None:
+        self.max_failures, self.reset_after_s, self.clock = failures, reset_after_s, clock
+        self.failures = 0
+        self.opened_at: float | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def state(self) -> str:
+        if self.opened_at is None:
+            return "closed"
+        if self.clock() - self.opened_at >= self.reset_after_s:
+            return "half_open"
+        return "open"
+
+    def allow(self) -> bool:
+        return self.state != "open"
+
+    def success(self) -> None:
+        with self._lock:
+            self.failures, self.opened_at = 0, None
+
+    def failure(self) -> None:
+        with self._lock:
+            self.failures += 1
+            if self.failures >= self.max_failures or self.opened_at is not None:
+                self.opened_at = self.clock()
+
+
+class AllProvidersFailed(LLMError):
+    """Every provider in the chain failed or was skipped."""
+
+
+class ProviderChain:
+    """Streams a reply from the first provider that works. ``clients`` have ``.name`` and ``.stream``."""
+
+    def __init__(self, clients: Sequence[Any], breakers: dict[str, CircuitBreaker] | None = None):
+        self.clients = list(clients)
+        self.breakers = breakers or {c.name: CircuitBreaker() for c in self.clients}
+        self.last_provider: str | None = None
+        self.errors: list[str] = []
+
+    def stream(
+        self, messages: list[Message], *, use_cache: bool = True, **params: Any
+    ) -> Iterator[str]:
+        self.errors = []
+        for client in self.clients:
+            breaker = self.breakers[client.name]
+            if not breaker.allow():
+                self.errors.append(f"{client.name}: skipped (circuit open)")
+                continue
+            pieces = client.stream(messages, use_cache=use_cache, **params)
+            try:
+                first = next(pieces, None)
+            except LLMError as exc:
+                breaker.failure()
+                self.errors.append(f"{client.name}: {exc}")
+                continue
+            except Exception as exc:  # network or parsing failure in a provider
+                breaker.failure()
+                self.errors.append(f"{client.name}: {type(exc).__name__}: {exc}")
+                continue
+            self.last_provider = client.name
+            if first is not None:
+                yield first
+            try:
+                yield from pieces
+            except Exception:
+                breaker.failure()
+                raise
+            breaker.success()
+            return
+        raise AllProvidersFailed("; ".join(self.errors) or "no language model configured")
+
+    def states(self) -> dict[str, str]:
+        return {name: b.state for name, b in self.breakers.items()}
+
+
+class RateLimiter:
+    """Token bucket per client: ``per_minute`` requests, refilled continuously, bursts up to ``burst``."""
+
+    def __init__(self, per_minute: float, burst: int | None = None, clock=time.monotonic) -> None:
+        self.rate = per_minute / 60.0
+        self.burst = float(burst if burst is not None else max(1, int(per_minute)))
+        self.clock = clock
+        self._buckets: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def check(self, client: str) -> float:
+        """0 if the request may go ahead (and takes a token), else the seconds to wait."""
+        with self._lock:
+            now = self.clock()
+            tokens, last = self._buckets.get(client, (self.burst, now))
+            tokens = min(self.burst, tokens + (now - last) * self.rate)
+            if tokens >= 1:
+                self._buckets[client] = (tokens - 1, now)
+                return 0.0
+            self._buckets[client] = (tokens, now)
+            return (1 - tokens) / self.rate if self.rate > 0 else float("inf")
