@@ -375,7 +375,12 @@ def export(
     for split in ("train", "validation"):
         part = [{c: r[c] for c in cols} for r in out if r["split"] == split]
         part.sort(key=lambda r: r["qid"])
-        pq.write_table(pa.Table.from_pylist(part), final / f"{split}.parquet", compression="zstd")
+        table = pa.Table.from_pylist(part)
+        pq.write_table(table, final / f"{split}.parquet", compression="zstd")
+        # The same rows without passage text (ids only): small enough for a slow upload; the text is
+        # rebuilt from the chunk files by point id.
+        ids = table.drop_columns(["positive", "negatives"])
+        pq.write_table(ids, final / f"{split}_ids.parquet", compression="zstd")
     stats = {
         "rule": rule.__dict__,
         "roundtrip": {"column": roundtrip_col, "k": roundtrip_k},
@@ -429,10 +434,17 @@ def push(
             "title": name,
             "id": f"{kaggle_user}/{name}",
             "licenses": [{"name": "other"}],
-            "description": "MedRAG fine-tuning data: synthetic queries, PubMed passages, hard negatives "
-            "(private). Source: U.S. National Library of Medicine.",
+            "description": "MedRAG fine-tuning data, ids only: synthetic queries, positive and hard-negative "
+            "chunk point ids with cross-encoder scores; text comes from medrag-chunks (private). "
+            "Source: U.S. National Library of Medicine.",
         }
-        (final / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))
+        stage = final.parent / "kaggle_upload"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir()
+        for name in ("train_ids.parquet", "validation_ids.parquet", "stats.json", "README.md"):
+            if (final / name).exists():
+                shutil.copy2(final / name, stage / name)
+        (stage / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))
         kaggle = str(Path(".venv/bin/kaggle"))
         status = subprocess.run(
             [kaggle, "datasets", "status", meta["id"]], capture_output=True, text=True
