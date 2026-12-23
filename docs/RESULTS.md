@@ -408,6 +408,9 @@ only inside one run.
 | 51322101231 | Intel Xeon Platinum 8573C | float32 | 3,145 / 3,629 | 5,826 / 6,727 | 8,433 / 9,895 |
 | 51326614486 | Intel Xeon 6975P-C | int8 | 1,395 / 1,723 | 2,892 / 3,178 | 4,239 / 4,966 |
 
+The CI fixture is every paper judged for the dev questions: 4,077 PMIDs in `eval/ci/fixture_pmids.txt`, giving
+4,072 documents (5 not returned by NCBI or removed by the ingest filters) and 4,965 chunks (`uv run medrag eval gate build`, 2026-12-23).
+
 Quality of the same settings on the CI fixture (the papers judged for the dev questions; `uv run medrag eval
 gate run` with `MEDRAG_RETRIEVAL__RERANK__DEPTH` and `MEDRAG_RETRIEVAL__RERANK__QUANTIZE`; float32 on the
 laptop, int8 on the runners; the gate's thresholds are recall@10 0.6753 and nDCG@10 0.8259):
