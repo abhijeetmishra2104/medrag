@@ -484,3 +484,54 @@ def run(
         typer.secho("Gate FAILED: " + "; ".join(result.failures), fg=typer.colors.RED, err=True)
         raise typer.Exit(1)
     typer.secho("Gate passed.", fg=typer.colors.GREEN)
+
+
+@app.command()
+def latency(
+    work: Path = WORK,
+    threads: Annotated[
+        int, typer.Option(help="CPU threads for the cross-encoder (the demo host has 2).")
+    ] = 2,
+    depths: Annotated[str, typer.Option(help="Comma-separated rerank depths.")] = "10,20,30",
+    model: Annotated[
+        str | None, typer.Option(help="Cross-encoder (default: the configured one).")
+    ] = None,
+    out: Annotated[Path, typer.Option(help="Where to write the timings.")] = Path(
+        "artifacts/gate/rerank_latency.json"
+    ),
+) -> None:
+    """Time the cross-encoder per question on the fixture's first-stage candidates (CPU only)."""
+    import statistics
+
+    import torch
+
+    from medrag.config import load_settings
+    from medrag.rerank.reranker import CrossEncoderReranker, passage_text
+
+    torch.set_num_threads(threads)
+    settings = load_settings()
+    r = settings.retrieval.rerank
+    name = model or r.model
+    first = fixture_retriever(settings, work, rerank=False)
+    items = [i for i in dev_items() if i.expected == "answer"]
+    ds = [int(d) for d in depths.split(",")]
+    cands = {i.id: first.search(i.question, max(ds)) for i in items}
+    ce = CrossEncoderReranker(name, "cpu", r.batch_size, r.max_length)
+    for i in items[:3]:  # warm-up
+        ce.score(i.question, [passage_text(h) for h in cands[i.id][:10]])
+    result: dict[str, Any] = {"model": name, "threads": threads, "questions": len(items)}
+    for d in ds:
+        times = []
+        for i in items:
+            texts = [passage_text(h) for h in cands[i.id][:d]]
+            t0 = time.perf_counter()
+            ce.score(i.question, texts)
+            times.append(1000 * (time.perf_counter() - t0))
+        times.sort()
+        result[f"@{d}"] = {
+            "p50_ms": round(statistics.median(times), 1),
+            "p95_ms": round(times[round(0.95 * (len(times) - 1))], 1),
+        }
+        typer.echo(f"{name} depth {d}: {result[f'@{d}']}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2))

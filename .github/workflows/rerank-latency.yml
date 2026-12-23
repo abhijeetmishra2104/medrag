@@ -1,0 +1,47 @@
+name: Reranker latency (manual)
+
+# Times the cross-encoder per question on a plain x86 CPU with 2 threads, the size of the free demo host,
+# using the evaluation gate's fixture (restored from the CI cache, or rebuilt).
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Cross-encoder (empty = the configured one)
+        default: ""
+      depths:
+        description: Rerank depths
+        default: "10,20,30"
+
+permissions:
+  contents: read
+
+jobs:
+  latency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen --extra serve --python 3.12
+      - name: Settings that the caches depend on
+        run: |
+          uv run python -c "from medrag.config import load_settings; s = load_settings(); i = s.index; \
+          print(i.embed_model, i.max_tokens, i.overlap_sentences, i.query_prefix, s.retrieval.sparse.variant, \
+          s.ingest.model_dump_json())" > fixture-settings.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: data/ci_fixture
+          key: fixture-${{ hashFiles('eval/ci/fixture_pmids.txt', 'src/medrag/ingest/**', 'src/medrag/index/chunk.py', 'src/medrag/index/embed.py', 'src/medrag/index/store.py', 'src/medrag/index/sparse.py', 'src/medrag/index/tokenize.py', 'fixture-settings.txt') }}
+      - run: uv run medrag eval gate build
+      - name: Time the reranker
+        run: |
+          nproc; lscpu | grep -E "Model name|^CPU\(s\)"
+          uv run medrag eval gate latency --threads 2 --depths "${{ inputs.depths }}" \
+            ${{ inputs.model && format('--model "{0}"', inputs.model) || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rerank-latency
+          path: artifacts/gate/rerank_latency.json
