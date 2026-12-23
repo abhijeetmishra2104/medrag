@@ -206,6 +206,8 @@ class RerankSettings(BaseModel):
     device: str | None = None
     batch_size: int = Field(default=16, gt=0)
     max_length: int = Field(default=512, gt=0)
+    quantize: bool = False
+    """Dynamic int8 quantisation of the cross-encoder's linear layers, on CPU only (for a small CPU host)."""
     score_cache: Path | None = None
     """Evaluation only: a folder of scores computed earlier for this model (see ``CachedScoreReranker``)."""
     score_cache_golden: Path = Path("eval/golden/golden_v1.jsonl")

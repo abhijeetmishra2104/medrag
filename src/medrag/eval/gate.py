@@ -516,10 +516,15 @@ def latency(
     items = [i for i in dev_items() if i.expected == "answer"]
     ds = [int(d) for d in depths.split(",")]
     cands = {i.id: first.search(i.question, max(ds)) for i in items}
-    ce = CrossEncoderReranker(name, "cpu", r.batch_size, r.max_length)
+    ce = CrossEncoderReranker(name, "cpu", r.batch_size, r.max_length, quantize=r.quantize)
     for i in items[:3]:  # warm-up
         ce.score(i.question, [passage_text(h) for h in cands[i.id][:10]])
-    result: dict[str, Any] = {"model": name, "threads": threads, "questions": len(items)}
+    result: dict[str, Any] = {
+        "model": name,
+        "threads": threads,
+        "int8": ce.quantized,
+        "questions": len(items),
+    }
     for d in ds:
         times = []
         for i in items:

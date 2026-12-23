@@ -55,6 +55,7 @@ class CrossEncoderReranker:
         device: str | None = None,
         batch_size: int = 16,
         max_length: int = 512,
+        quantize: bool = False,
     ) -> None:
         import torch
         from sentence_transformers import CrossEncoder
@@ -69,6 +70,13 @@ class CrossEncoderReranker:
         self.model = CrossEncoder(
             model_name, device=self.device, max_length=max_length, activation_fn=torch.nn.Identity()
         )
+        self.quantized = quantize and self.device == "cpu"
+        if self.quantized:
+            # int8 weights for every linear layer, activations quantised on the fly. Fast on x86 (fbgemm);
+            # Apple's ARM path (qnnpack) is slower than float32, so measure on the target machine.
+            torch.ao.quantization.quantize_dynamic(
+                self.model.model, {torch.nn.Linear}, dtype=torch.qint8, inplace=True
+            )
 
     def score(self, query: str, passages: Sequence[str]) -> np.ndarray:
         if not passages:
@@ -189,7 +197,9 @@ def build_reranker(settings: Settings, device: str | None = None) -> Reranker:
     r = settings.retrieval.rerank
 
     def live() -> CrossEncoderReranker:
-        return CrossEncoderReranker(r.model, device or r.device, r.batch_size, r.max_length)
+        return CrossEncoderReranker(
+            r.model, device or r.device, r.batch_size, r.max_length, quantize=r.quantize
+        )
 
     if r.score_cache is not None:
         short = SHORT_NAMES.get(r.model, r.model.rsplit("/", 1)[-1].lower())

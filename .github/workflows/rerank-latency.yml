@@ -11,6 +11,14 @@ on:
       depths:
         description: Rerank depths
         default: "10,20,30"
+      int8:
+        description: Dynamic int8 quantisation of the cross-encoder
+        type: boolean
+        default: false
+      quality:
+        description: Also run the evaluation gate with these settings (quality on the fixture)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +27,8 @@ jobs:
   latency:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      MEDRAG_RETRIEVAL__RERANK__QUANTIZE: ${{ inputs.int8 }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -41,7 +51,10 @@ jobs:
           nproc; lscpu | grep -E "Model name|^CPU\(s\)"
           uv run medrag eval gate latency --threads 2 --depths "${{ inputs.depths }}" \
             ${{ inputs.model && format('--model "{0}"', inputs.model) || '' }}
+      - name: Gate metrics with these settings
+        if: inputs.quality
+        run: uv run medrag eval gate run --out artifacts/gate/report.json || true
       - uses: actions/upload-artifact@v4
         with:
           name: rerank-latency
-          path: artifacts/gate/rerank_latency.json
+          path: artifacts/gate/
