@@ -234,6 +234,31 @@ Command: `uv run medrag eval ablation --grid final_v1 --split test --reuse --no-
 | fine-tuned embedder instead of bge-base (not kept) | 0.887 [0.862, 0.912] | 0.818 [0.773, 0.862] | 0.891 [0.858, 0.922] | +0.007 [-0.002, +0.018] p 0.143 | +0.021* [+0.001, +0.042] p 0.046 | +0.011 [-0.017, +0.041] p 0.464 | +0.054* [+0.021, +0.088] p 0.002 | 1.000 |
 | fine-tuned MiniLM-L12 instead of MedCPT (not kept) | 0.866 [0.836, 0.894] | 0.763 [0.712, 0.812] | 0.863 [0.827, 0.898] | -0.014* [-0.028, -0.001] p 0.036 | -0.000 [-0.021, +0.020] p 0.994 | -0.017* [-0.029, -0.007] p 0.002 | +0.027* [+0.004, +0.051] p 0.027 | 1.000 |
 
+### final_v2 (test split, 142 questions)
+
+The whole system on the held-out test split, retrieval only. Kept components build on each other (dense, then hybrid, then MedCPT reranking). Each "not kept" row is one change to the MedCPT row and its "vs previous" column compares it with that row. Every setting was chosen on the dev split. Same configurations as final_v1, re-scored after every paper any row put in a top 20 was judged (final_v1 had every top 10 judged), so recall@20 counts no unjudged paper as not relevant.
+
+Command: `uv run medrag eval ablation --grid final_v2 --split test --reuse --no-latency --record` · commit `3a3c709` · 2026-12-23
+
+| Step | ndcg@10 | recall@10 | recall@20 | Δ ndcg@10 vs previous | Δ ndcg@10 vs first | Δ recall@20 vs previous | Δ recall@20 vs first | judged@10 |
+|---|---|---|---|---|---|---|---|---|
+| baseline: dense (bge-base) | 0.846 [0.812, 0.879] | 0.727 [0.672, 0.784] | 0.821 [0.780, 0.863] | — | — | — | — | 1.000 |
+| + hybrid (BM25, weighted 0.6) | 0.850 [0.820, 0.880] | 0.727 [0.674, 0.783] | 0.835 [0.794, 0.875] | +0.004 [-0.007, +0.015] p 0.449 | same | +0.014 [-0.005, +0.034] p 0.173 | same | 1.000 |
+| + MedCPT rerank @30 (production) | 0.859 [0.830, 0.887] | 0.750 [0.699, 0.801] | 0.856 [0.818, 0.893] | +0.009 [-0.004, +0.022] p 0.188 | +0.013 [-0.005, +0.031] p 0.160 | +0.021 [+0.001, +0.043] p 0.050 | +0.035* [+0.008, +0.063] p 0.013 | 1.000 |
+| + multi-query rewriting (not kept) | 0.861 [0.833, 0.889] | 0.754 [0.702, 0.806] | 0.856 [0.818, 0.893] | +0.002 [-0.003, +0.008] p 0.493 | +0.015 [-0.003, +0.033] p 0.098 | +0.000 [-0.017, +0.017] p 0.967 | +0.035* [+0.006, +0.065] p 0.020 | 1.000 |
+| fine-tuned embedder instead of bge-base (not kept) | 0.865 [0.838, 0.892] | 0.771 [0.720, 0.821] | 0.861 [0.824, 0.897] | +0.006 [-0.002, +0.016] p 0.166 | +0.019 [+0.000, +0.039] p 0.056 | +0.005 [-0.024, +0.035] p 0.740 | +0.040* [+0.003, +0.077] p 0.034 | 1.000 |
+| fine-tuned MiniLM-L12 instead of MedCPT (not kept) | 0.845 [0.814, 0.876] | 0.723 [0.667, 0.778] | 0.835 [0.795, 0.875] | -0.014* [-0.027, -0.001] p 0.038 | -0.001 [-0.021, +0.019] p 0.950 | -0.020* [-0.033, -0.009] p 0.000 | +0.014 [-0.013, +0.043] p 0.326 | 1.000 |
+
+Notes. Same configurations as final_v1, re-scored after the judge graded every paper any row put in a top 20
+(1,204 new labels: 1,099 not relevant, 85 relevant, 20 highly relevant; 9,944 labels in total). judged@20 is
+1.000 for every row here; under final_v1's labels it was 0.787 for dense and 0.882 for the MedCPT row. final_v1
+judged only top-10 papers, so unlabelled papers at ranks 11–20 counted as not relevant, and dense search had
+the most of them. With them judged, the MedCPT row's recall@20 gain over dense is +0.035 (p 0.013) instead of
++0.043, and the hybrid step's own recall@20 gain (+0.014, p 0.173) is no longer significant. The MedCPT row
+here uses the newest complete run of that configuration (20261223-134201, in-memory store; top-10 papers
+identical to the Qdrant run for 139 of 142 questions). Labels: `uv run python scripts/pool_runs.py <the seven
+runs> --depth 20 --shard i/6`, then the same command without `--shard` until nothing is left. Use this table
+for recall@20; final_v1 stays as recorded.
 
 ## Training data for fine-tuning
 
