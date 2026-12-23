@@ -465,5 +465,20 @@ def ask(
         raise typer.Exit(code=1)
 
 
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Address to listen on.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port.")] = 8000,
+    workers: Annotated[int, typer.Option(help="Processes; each loads its own models.")] = 1,
+) -> None:
+    """Run the HTTP service: /ask (streamed), /search, /healthz, /metrics and the demo page."""
+    try:
+        import uvicorn
+    except ImportError as exc:
+        typer.secho("Install the serve extra: uv sync --extra serve", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    uvicorn.run("medrag.serve.app:create_app", factory=True, host=host, port=port, workers=workers)
+
+
 if __name__ == "__main__":  # pragma: no cover
     app()

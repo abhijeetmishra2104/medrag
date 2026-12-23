@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedRAG: research answers from PubMed abstracts</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #57534e; --line: #e7e5e4; --accent: #0f766e;
+    --accent-soft: #ccfbf1; --warn-bg: #fef3c7; --warn-fg: #78350f; --card: #ffffff;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --line: #44403c; --accent: #2dd4bf;
+            --accent-soft: #134e4a; --warn-bg: #451a03; --warn-fg: #fde68a; --card: #292524; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.55; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .notice { background: var(--warn-bg); color: var(--warn-fg); border-radius: 8px; padding: 10px 14px;
+            font-size: .92rem; margin-bottom: 16px; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; }
+  label.sr { position: absolute; left: -9999px; }
+  input[type=text] { flex: 1 1 320px; min-width: 0; padding: 12px 14px; font-size: 1rem; border-radius: 8px;
+           border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  button { padding: 12px 18px; font-size: 1rem; border-radius: 8px; border: 1px solid var(--accent);
+           background: var(--accent); color: #fff; cursor: pointer; min-height: 44px; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .55; cursor: wait; }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .examples { margin: 10px 0 0; font-size: .9rem; color: var(--muted); }
+  .examples button { padding: 4px 10px; min-height: 32px; font-size: .85rem; margin: 4px 4px 0 0; }
+  section { margin-top: 24px; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  #answer { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+            min-height: 3em; white-space: pre-wrap; }
+  #status { color: var(--muted); font-size: .9rem; margin-top: 6px; min-height: 1.4em; }
+  a.cite { color: var(--accent); font-weight: 600; text-decoration: none; }
+  a.cite:hover { text-decoration: underline; }
+  ol#passages { padding-left: 0; list-style: none; margin: 0; }
+  ol#passages li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
+                   margin-bottom: 8px; scroll-margin-top: 16px; }
+  ol#passages li.hit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .ptitle { font-weight: 600; }
+  .pmeta { color: var(--muted); font-size: .85rem; }
+  details summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+  .ptext { font-size: .92rem; margin-top: 6px; }
+  table { border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  td, th { padding: 2px 12px 2px 0; text-align: left; }
+  td.num { text-align: right; }
+  .feedback { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .hidden { display: none; }
+  @media (prefers-reduced-motion: no-preference) { #answer.streaming { transition: border-color .2s; border-color: var(--accent); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>MedRAG</h1>
+  <p class="sub">Answers research questions from 2025 PubMed abstracts, with every claim cited.</p>
+  <div class="notice" role="note">Research summary only, not medical advice. Answers are generated from
+    abstracts and may be incomplete or wrong. Check the cited papers, and ask a health professional about any
+    personal decision.</div>
+
+  <form id="ask-form">
+    <label class="sr" for="q">Research question</label>
+    <input id="q" type="text" name="q" autocomplete="off" required minlength="3" maxlength="1000"
+           placeholder="e.g. Do SGLT2 inhibitors reduce hospitalisation in heart failure?">
+    <button id="ask" type="submit">Ask</button>
+  </form>
+  <div class="examples">Try:
+    <button type="button" class="secondary ex">What do randomized trials show about vitamin D and fractures?</button>
+    <button type="button" class="secondary ex">Is mindfulness effective for chronic low back pain?</button>
+  </div>
+
+  <section aria-live="polite">
+    <h2>Answer</h2>
+    <div id="answer"></div>
+    <div id="status"></div>
+    <div class="feedback hidden" id="feedback">
+      <span>Was this useful?</span>
+      <button type="button" class="secondary" data-rating="up" aria-label="Useful">Yes</button>
+      <button type="button" class="secondary" data-rating="down" aria-label="Not useful">No</button>
+      <span id="thanks" class="pmeta"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Papers given to the model</h2>
+    <ol id="passages"></ol>
+  </section>
+
+  <section>
+    <details>
+      <summary>Timings and run details</summary>
+      <table id="timings"><tbody></tbody></table>
+      <p class="pmeta" id="details"></p>
+    </details>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+let runId = null;
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+
+function linkCitations(text) {
+  return esc(text).replace(/\[(\d+)\]/g, (m, n) => `<a class="cite" href="#p${n}" data-n="${n}">[${n}]</a>`);
+}
+
+function showPassages(ps) {
+  $("#passages").innerHTML = ps.map((p) => `
+    <li id="p${p.number}">
+      <div class="ptitle">[${p.number}] <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a></div>
+      <div class="pmeta">${esc(p.journal || "journal unknown")}, ${esc(p.year || "year unknown")}${p.study_types && p.study_types.length ? " · " + esc(p.study_types.join(", ")) : ""} · PMID ${p.pmid}</div>
+      <details><summary>Abstract text</summary><div class="ptext">${esc(p.text)}</div></details>
+    </li>`).join("") || "<li>None.</li>";
+}
+
+function showTimings(t, d) {
+  const rows = Object.entries(t || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${Number(v).toFixed(0)} ms</td></tr>`);
+  $("#timings tbody").innerHTML = rows.join("");
+  $("#details").textContent = `run ${d.run_id} · status ${d.status} · model ${d.model || "none"} · cache ${d.cache}` +
+    (d.issues && d.issues.length ? ` · issues: ${d.issues.join("; ")}` : "");
+}
+
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a.cite");
+  if (!a) return;
+  document.querySelectorAll("#passages li").forEach((li) => li.classList.remove("hit"));
+  const li = document.getElementById("p" + a.dataset.n);
+  if (li) li.classList.add("hit");
+});
+
+document.querySelectorAll("button.ex").forEach((b) => b.addEventListener("click", () => {
+  $("#q").value = b.textContent; $("#ask-form").requestSubmit();
+}));
+
+$("#ask-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const question = $("#q").value.trim();
+  if (question.length < 3) return;
+  $("#ask").disabled = true; $("#answer").textContent = ""; $("#answer").classList.add("streaming");
+  $("#status").textContent = "Searching papers…"; $("#passages").innerHTML = "";
+  $("#feedback").classList.add("hidden"); $("#thanks").textContent = "";
+  let text = "";
+  try {
+    const res = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ question, stream: true }) });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${res.status}`);
+    }
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = (block.match(/^event: (.*)$/m) || [])[1];
+        const data = JSON.parse((block.match(/^data: (.*)$/m) || [])[1] || "{}");
+        if (ev === "meta") { runId = data.run_id; }
+        else if (ev === "sources") { showPassages(data.passages); $("#status").textContent = "Writing the answer…"; }
+        else if (ev === "token") { text += data.text; $("#answer").textContent = text; }
+        else if (ev === "done") {
+          $("#answer").innerHTML = linkCitations(data.answer);
+          $("#status").textContent = data.degraded ? "No answer: the language models are unavailable." :
+            ({answered: "Answered from the papers below.", insufficient_evidence: "The papers found do not answer this.",
+              refused_scope: "Personal medical questions are not answered.", refused_injection: "Not answered."}[data.status] || data.status);
+          showTimings(data.timings_ms, data);
+          $("#feedback").classList.remove("hidden");
+        } else if (ev === "error") { throw new Error(data.message); }
+      }
+    }
+  } catch (err) {
+    $("#status").textContent = "Error: " + err.message;
+  } finally {
+    $("#ask").disabled = false; $("#answer").classList.remove("streaming");
+  }
+});
+
+document.querySelectorAll("#feedback button").forEach((b) => b.addEventListener("click", async () => {
+  if (!runId) return;
+  await fetch("/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+                             body: JSON.stringify({ run_id: runId, rating: b.dataset.rating }) });
+  $("#thanks").textContent = "Thanks, noted.";
+}));
+</script>
+</body>
+</html>
