@@ -31,6 +31,10 @@ have no answers, so the answer columns are n/a.
 | R7 | 2026-12-22 | hybrid_weighted | test (142) | 0.797 [0.750, 0.845] | 0.883 [0.856, 0.909] | 0.995 [0.986, 1.000] | 0.702 [0.647, 0.756] | 0.995 [0.985, 1.000] | 1.000 / 0.875 | 0.889 [0.847, 0.926] | 0.993 [0.978, 1.000] | 1.000 [1.000, 1.000] | 0.9 (n=20) | artifacts/eval/runs/20261222-181923_hybrid_weighted_test | 6bbc21a | `uv run medrag eval --config hybrid_weighted` |
 | R8 | 2026-12-23 | hybrid_medcpt | test (142) | 0.824 [0.780, 0.866] | 0.892 [0.868, 0.917] | 0.995 [0.986, 1.000] | 0.727 [0.672, 0.779] | 0.989 [0.976, 0.997] | 0.998 / 0.880 | 0.875 [0.824, 0.921] | 0.985 [0.963, 1.000] | 1.000 [1.000, 1.000] | 1.2 (n=130) | artifacts/eval/runs/20261222-182032_hybrid_medcpt_test | 9813fe4 | `uv run medrag eval --config hybrid_medcpt` |
 | R9 | 2026-12-23 | hybrid_medcpt_k10 | test (142) | 0.824 [0.780, 0.866] | 0.892 [0.868, 0.917] | 0.995 [0.986, 1.000] | 0.801 [0.755, 0.845] | 0.986 [0.972, 0.997] | 1.000 / 0.874 | 0.894 [0.852, 0.935] | 0.985 [0.963, 1.000] | 1.000 [1.000, 1.000] | 1.5 (n=134) | artifacts/eval/runs/20261222-183135_hybrid_medcpt_k10_test | 879fa71 | `uv run medrag eval --config hybrid_medcpt_k10` |
+| R10 | 2026-12-23 | baseline_dense (retrieval only, labels after pooling the fine-tuned embedder: 8,672) | test (142) | 0.769 [0.720, 0.820] | 0.866 [0.834, 0.896] | 0.985 [0.965, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261223-120436_baseline_dense_test | 4d542dd | `uv run medrag eval --config baseline_dense --split test --no-generate --no-judge --no-record` |
+| R11 | 2026-12-23 | hybrid_medcpt (retrieval only, 8,672 labels) | test (142) | 0.795 [0.750, 0.839] | 0.880 [0.854, 0.904] | 0.995 [0.986, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261223-120454_hybrid_medcpt_test | 4d542dd | `uv run medrag eval --config hybrid_medcpt --split test --no-generate --no-judge --no-record` |
+| R12 | 2026-12-23 | baseline_dense with the fine-tuned embedder hn5-n20k-t02-golden (retrieval only, 8,672 labels) | test (142) | 0.781 [0.732, 0.828] | 0.871 [0.845, 0.897] | 0.995 [0.986, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261223-120512_baseline_dense_ft-hn5-n20k-t02-golden_test | 4d542dd | `uv run python scripts/eval_ft_embedder.py --run hn5-n20k-t02-golden --config baseline_dense --split test` |
+| R13 | 2026-12-23 | hybrid_medcpt with the fine-tuned embedder hn5-n20k-t02-golden (retrieval only, 8,672 labels) | test (142) | 0.819 [0.775, 0.863] | 0.887 [0.862, 0.912] | 0.995 [0.986, 1.000] | n/a | n/a | n/a | n/a | n/a | n/a | n/a | artifacts/eval/runs/20261223-120614_hybrid_medcpt_ft-hn5-n20k-t02-golden_test | 4d542dd | `uv run python scripts/eval_ft_embedder.py --run hn5-n20k-t02-golden --config hybrid_medcpt --split test` |
 
 ## Search latency (retriever only)
 
@@ -234,6 +238,67 @@ Details and examples: `docs/TRAINING_DATA_CARD.md`. Commit `133218f`, 2026-12-23
 | Same, skipping the top 3 ranks instead | 3.9%, 67.8% kept | same |
 | Positives judged to answer their query | 147 / 150 (3 partly) | same |
 | Manual audit, 100 training rows (model reviewer standing in for the owner) | good 90, borderline 10, bad 0; good share 0.90 [0.83, 0.95] | `scripts/audit_training_pairs.py report` |
+
+## Fine-tuned embedder (bge-base-en-v1.5)
+
+Training: `notebooks/train_embedder.ipynb` on free Kaggle T4 GPUs (`scripts/kaggle_train_embedder.py`), 1 epoch,
+learning rate 2e-5 (one run 1e-5), warm-up 10%, max length 512, query prefix kept, cached multiple-negatives
+ranking loss (in-batch negatives + mined hard negatives), mini-batch 32. Checkpoint chosen on the synthetic
+validation split, or on the golden dev questions for runs marked "dev-selected" (their dev numbers are
+therefore optimistic). Data: `docs/TRAINING_DATA_CARD.md`. Training time of the 8 trained runs below: 6.46 T4
+hours (23,251 train seconds summed); cost 0.
+
+Golden pools: per question, baseline dense top 100 + BM25 top 100 + every labelled paper (dev: 70 questions,
+12,462 chunks; test: 108 questions, 18,307 chunks). Paired differences against the base model, 95% bootstrap
+interval, permutation p.
+
+| Run | Hard neg. | Batch | Train rows | Temperature | Dev-selected | Validation nDCG@10 | Dev pool nDCG@10 | Δ vs base (p) | Train s |
+|---|---|---|---|---|---|---|---|---|---|
+| base (no training) | — | — | — | — | — | 0.9749 | 0.8072 | — | — |
+| inbatch | 0 | 128 | 64,554 | 0.05 | no | 0.9839 | 0.7945 | −0.0126 (0.341) | 2,741 |
+| hn1 | 1 | 128 | 64,554 | 0.05 | no | 0.9893 | 0.7973 | −0.0098 (0.384) | 4,644 |
+| hn1-n20k | 1 | 128 | 20,000 | 0.05 | no | 0.9866 | 0.8096 | +0.0024 (0.818) | 1,681 |
+| hn1-n5k | 1 | 128 | 5,000 | 0.05 | no | 0.9822 | 0.8193 | +0.0121 (0.333) | 478 |
+| hn1-n20k-lr1e5 | 1 | 128 | 20,000 | 0.05 | yes | 0.9838 | 0.8128 | +0.0056 (0.661) | 1,694 |
+| hn5-n20k | 5 | 64 | 19,097 | 0.05 | yes | 0.9829 | 0.8038 | −0.0034 (0.791) | 2,895 |
+| hn5-n20k-t02 | 5 | 64 | 19,097 | 0.02 | yes | 0.9886 | 0.8224 | +0.0152 [−0.0041, +0.0360] (0.148) | 3,844 |
+| hn1-b32 (batch 32) | 1 | 32 | 64,554 | 0.05 | no | 0.9878 | 0.7830 | −0.0242 (0.094) | 5,276 |
+| MedCPT bi-encoder (no training) | — | — | — | — | — | 0.8873 | 0.6575 | −0.1496 (0.0001) | — |
+
+Learning curve (1 hard negative, same settings): 5,000 rows 0.8193 → 20,000 rows 0.8096 → 64,554 rows 0.7973 on
+dev, while validation rose 0.9822 → 0.9866 → 0.9893. The first batch-32 attempt, with the plain (not cached)
+loss, ran out of GPU memory (14.5 GiB); the hn1-b32 row is the rerun with the cached loss.
+
+Held-out checks, paired against base (commands: `scripts/kaggle_benchmark.py upload --embed hn5-n20k-t02-golden
+--model hn5-n20k-t02-golden --model hn1-n5k`, `run`, `fetch --vectors`; commit 47fea0e):
+
+| Set (questions) | Measure | base | hn5-n20k-t02 | Δ [95% CI] (p) | hn1-n5k | Δ (p) |
+|---|---|---|---|---|---|---|
+| Golden test pool (108) | nDCG@10 | 0.8774 | 0.8727 | −0.0046 [−0.0200, +0.0102] (0.548) | 0.8688 | −0.0086 (0.323) |
+| Golden test pool (108) | recall@20 | 0.8603 | 0.8618 | +0.0015 [−0.0212, +0.0245] (0.904) | 0.8316 | −0.0287 [−0.0534, −0.0067] (0.016) |
+| SciFact (300), dense | nDCG@10 | 0.7417 | 0.7440 | +0.0022 (0.809) | 0.7388 | −0.0029 (0.770) |
+| NFCorpus (323), dense | nDCG@10 | 0.3742 | 0.3833 | +0.0090 (0.137) | 0.3820 | +0.0078 (0.188) |
+| TREC-COVID (50), dense | nDCG@10 | 0.7818 | 0.7375 | −0.0443 [−0.0765, −0.0148] (0.005) | 0.7998 | +0.0180 (0.343) |
+| SciFact, hybrid 0.6 | nDCG@10 | 0.7673 | 0.7583 | −0.0090 (0.213) | 0.7635 | −0.0038 (0.634) |
+| NFCorpus, hybrid 0.6 | nDCG@10 | 0.3777 | 0.3851 | +0.0074 (0.153) | 0.3814 | +0.0037 (0.499) |
+| TREC-COVID, hybrid 0.6 | nDCG@10 | 0.7825 | 0.7602 | −0.0223 (0.086) | 0.8088 | +0.0262 (0.107) |
+
+Full corpus (299,573 chunks re-embedded on a Kaggle T4; exact search over the new vectors, `scripts/eval_ft_embedder.py`),
+test split, rows R10–R13 above. Before scoring, the 356 papers the fine-tuned runs put in a top 10 without a
+label were judged (`scripts/pool_runs.py`; 27 relevant, 2 highly relevant), so judged@10 = 1.000 for all four runs.
+
+| Pipeline | Measure | base | fine-tuned | Δ [95% CI] | p |
+|---|---|---|---|---|---|
+| dense | nDCG@10 | 0.866 | 0.871 | +0.006 [−0.010, +0.021] | 0.487 |
+| dense | recall@20 | 0.838 | 0.857 | +0.019 [−0.007, +0.046] | 0.164 |
+| hybrid + MedCPT rerank | nDCG@10 | 0.880 | 0.887 | +0.007 [−0.002, +0.018] | 0.143 |
+| hybrid + MedCPT rerank | recall@10 | 0.795 | 0.819 | +0.024 [+0.000, +0.051] | 0.065 |
+
+Scored with the labels before that pooling (judged@10 of the fine-tuned runs 0.81 dense, 0.91 hybrid), the same
+runs gave dense nDCG@10 −0.007 (p 0.388) and pipeline nDCG@10 −0.001 (p 0.823): unjudged papers count as wrong.
+
+Not adopted: no held-out gain is significant, the dev-selected model lost ground on TREC-COVID, and switching
+means re-embedding the corpus. The system keeps bge-base-en-v1.5.
 
 ## Serving (HTTP service on the laptop)
 
