@@ -602,7 +602,9 @@ def build_service(settings=None) -> Service:
         "index": s.index.collection,
         "embedder": s.index.embed_model,
         "retrieval": s.retrieval.kind,
-        "reranker": rr.model if rr.enabled else "none",
+        "reranker": (
+            f"{rr.model}@{rr.depth}{' int8' if rr.quantize else ''}" if rr.enabled else "none"
+        ),
         "prompt": f"{pipeline.prompt.id}:{pipeline.prompt.sha}",
         "llm": ",".join(f"{k}:{v}" for k, v in names.items()),
     }
