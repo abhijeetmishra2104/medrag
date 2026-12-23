@@ -451,11 +451,11 @@ def push(
         )
         if status.returncode == 0 and "ready" in status.stdout.lower():
             subprocess.run(
-                [kaggle, "datasets", "version", "-p", str(final), "-m", "update"], check=True
+                [kaggle, "datasets", "version", "-p", str(stage), "-m", "update"], check=True
             )
         else:
-            subprocess.run([kaggle, "datasets", "create", "-p", str(final)], check=True)
-        typer.echo(f"pushed {final} -> kaggle.com/datasets/{meta['id']} (private)")
+            subprocess.run([kaggle, "datasets", "create", "-p", str(stage)], check=True)
+        typer.echo(f"pushed {stage} -> kaggle.com/datasets/{meta['id']} (private)")
 
 
 @app.command("ce-score-local")
