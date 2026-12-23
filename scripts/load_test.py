@@ -7,9 +7,11 @@ Scenarios (each at several concurrency levels):
 - ``ask``: ``POST /ask`` with new questions (retrieval + a real language-model call). This spends free
   quota, so it runs once at a small concurrency with ``--ask-questions`` questions.
 
-Start the service with a high rate limit first, for example::
+Start the service with a high rate limit, and without the language-model disk cache (so ``ask`` measures
+real model calls), for example::
 
-    MEDRAG_SERVE__RATE_PER_MINUTE=100000 MEDRAG_SERVE__RATE_BURST=1000 medrag serve --port 8077
+    MEDRAG_SERVE__RATE_PER_MINUTE=100000 MEDRAG_SERVE__RATE_BURST=1000 MEDRAG_SERVE__LLM_DISK_CACHE=false \
+        medrag serve --port 8077
 
 Then: ``uv run python scripts/load_test.py --url http://127.0.0.1:8077 --out artifacts/load_test.json``
 """
@@ -119,11 +121,12 @@ async def scenario(url: str, kind: str, questions: list[str], concurrency: int, 
 
 
 def golden_questions(path: Path) -> list[str]:
+    """Golden questions the system is expected to answer (not the refusal or unanswerable probes)."""
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             row = json.loads(line)
-            if row.get("status", "accepted") != "rejected" and row.get("question"):
+            if row.get("expected") == "answer" and row.get("question"):
                 out.append(row["question"])
     return out
 
@@ -150,6 +153,9 @@ async def main() -> None:
     ap.add_argument("--search-requests", type=int, default=40)
     ap.add_argument("--ask-questions", type=int, default=12)
     ap.add_argument("--ask-concurrency", type=int, default=2)
+    ap.add_argument(
+        "--ask-skip", type=int, default=0, help="Skip this many from the end (fresh questions)."
+    )
     ap.add_argument("--skip-ask", action="store_true", help="No new language-model calls.")
     ap.add_argument("--out", type=Path, default=Path("artifacts/load_test.json"))
     args = ap.parse_args()
@@ -165,7 +171,8 @@ async def main() -> None:
         offset += args.search_requests
         results.append(await scenario(args.url, "search", qs, c, len(qs)))
         print(table(results[-1:]).splitlines()[-1], flush=True)
-    ask_qs = questions[-args.ask_questions :]
+    end = len(questions) - args.ask_skip
+    ask_qs = questions[end - args.ask_questions : end]
     if not args.skip_ask:
         results.append(await scenario(args.url, "ask", ask_qs, args.ask_concurrency, len(ask_qs)))
         print(table(results[-1:]).splitlines()[-1], flush=True)
