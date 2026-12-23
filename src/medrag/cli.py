@@ -14,6 +14,7 @@ from medrag import __version__
 from medrag.config import load_settings
 from medrag.doctor import run_checks
 from medrag.eval.cli import app as eval_app
+from medrag.finetune.cli import app as finetune_app
 from medrag.index.chunk import ChunkConfig, build_chunks
 from medrag.ingest.build import build_corpus
 from medrag.ingest.download import DownloadError, PubMedDownloader
@@ -33,6 +34,7 @@ app = typer.Typer(
 
 app.add_typer(eval_app, name="eval")
 app.add_typer(trainset_app, name="trainset")
+app.add_typer(finetune_app, name="finetune")
 
 _COLORS = {"ok": typer.colors.GREEN, "warn": typer.colors.YELLOW, "fail": typer.colors.RED}
 

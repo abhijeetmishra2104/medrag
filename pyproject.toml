@@ -25,6 +25,12 @@ dependencies = [
 [project.scripts]
 medrag = "medrag.cli:app"
 
+[project.optional-dependencies]
+train = [
+    "accelerate>=1.16.0",
+    "datasets>=5.2.0",
+]
+
 [dependency-groups]
 dev = [
     "kaggle>=2.2.5",
