@@ -64,6 +64,43 @@ papers do not answer the question it says so instead of guessing, and personal m
 stop my statin?") get a fixed reply that points to a health professional. Prompts are versioned files in
 `src/medrag/rag/prompts/`; each run is logged as one JSON line in `artifacts/traces/rag.jsonl`.
 
+## HTTP service and demo page
+
+```bash
+uv sync --extra serve
+make qdrant-up
+uv run medrag serve --port 8000                    # demo page at http://localhost:8000
+docker compose up --build                          # or: API + Qdrant in Docker (CPU-only image)
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /ask` | `{"question": "..."}` → server-sent events: `meta`, `sources` (numbered papers), `token` (answer pieces), `done` (checked answer, citations, timings). `"stream": false` returns one JSON object. |
+| `POST /search` | `{"question": "...", "k": 10}` → ranked chunks, no language model. |
+| `GET /healthz` | vector store reachable, state of each language-model provider. |
+| `GET /metrics` | Prometheus metrics: requests, stage latency, cache hits, provider failures, guardrail actions. |
+| `POST /feedback` | `{"run_id": "...", "rating": "up" \| "down"}`, appended to `artifacts/feedback/feedback.jsonl`. |
+
+How it behaves:
+
+- **Streaming.** Sources are sent before the model starts; answer text follows as it is generated.
+- **Caching.** Exact repeats (after lower-casing and trimming) are served from memory. The cache key includes
+  the index, both models, the prompt hash and the provider list, so changing any of them never serves an old
+  answer. A semantic cache exists but is off: near-identical questions can need different answers.
+- **Fallbacks.** Providers are tried in order (Groq, NVIDIA, Gemini). A provider that keeps failing is skipped
+  for a minute (circuit breaker); one whose free token budget is used up moves behind the others. If every
+  provider fails, the papers are still returned, with a message that no answer could be written.
+- **Guardrails.** Personal medical questions and attempts to override the instructions are refused; sentences
+  inside retrieved abstracts that look like instructions are removed before the prompt is built; every
+  citation is validated and weakly supported sentences are flagged. Every answer carries a "research only,
+  not medical advice" notice.
+- **Limits.** Per client: 10 answers a minute (HTTP 429 after that). Per server: one retrieval at a time,
+  queued for up to 20 s (HTTP 503 after that). All settings are under `serve:` in the config
+  (`MEDRAG_SERVE__...` environment variables).
+
+Load test and profiler: `scripts/load_test.py`, `scripts/profile_retrieval.py`. Results are in
+`docs/RESULTS.md`.
+
 ## Evaluation
 
 Every change is scored on the same test questions before it is kept. Results go to `docs/RESULTS.md`.

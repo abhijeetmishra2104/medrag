@@ -235,6 +235,63 @@ Details and examples: `docs/TRAINING_DATA_CARD.md`. Commit `133218f`, 2026-12-23
 | Positives judged to answer their query | 147 / 150 (3 partly) | same |
 | Manual audit, 100 training rows (model reviewer standing in for the owner) | good 90, borderline 10, bad 0; good share 0.90 [0.83, 0.95] | `scripts/audit_training_pairs.py report` |
 
+## Serving (HTTP service on the laptop)
+
+Apple M3, 8 GB RAM, 2026-12-23. Configuration of the time: hybrid retrieval (bge-base + BM25), MedCPT
+cross-encoder over the top 30, providers Groq → NVIDIA → Gemini, one retrieval slot. Service started with
+`MEDRAG_SERVE__RATE_PER_MINUTE=100000 MEDRAG_SERVE__RATE_BURST=1000 MEDRAG_SERVE__LLM_DISK_CACHE=false
+medrag serve`. Questions: golden questions whose expected outcome is an answer.
+
+Load test (`scripts/load_test.py --concurrency 1 2 4 8 --search-requests 20 --ask-questions 12
+--ask-skip 12 --ask-concurrency 2`):
+
+| Scenario | Concurrency | Requests OK | Errors | Throughput (req/s) | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|---|---|---|
+| search (retrieval + rerank) | 1 | 20 | 0 | 0.592 | 1,394.1 | 3,240.9 | 3,316.8 |
+| search | 2 | 20 | 0 | 0.539 | 3,398.3 | 5,150.4 | 5,377.9 |
+| search | 4 | 20 | 0 | 0.472 | 8,292.0 | 10,117.9 | 10,124.6 |
+| search | 8 | 20 | 0 | 0.424 | 17,932.5 | 20,470.1 | 20,783.3 |
+| ask, new questions (real model calls) | 2 | 12 | 0 | 0.240 | 5,851.0 | 16,388.6 | 19,744.9 |
+| ask, cached | 1 | 40 | 0 | 588.2 | 1.0 | 2.5 | 7.0 |
+| ask, cached | 8 | 40 | 0 | 885.1 | 5.2 | 14.9 | 18.8 |
+
+Per stage for the 12 new questions (service timings): retrieve p50 1,721 ms (p95 2,552); model start to
+first token p50 1,184 ms (p95 1,586); whole model reply p50 4,133 ms (p95 13,650); first answer text at the
+client p50 3,387 ms (p95 4,316). Answers came from Groq (3) and NVIDIA (9): Groq's free tier allows 8,000
+tokens a minute, so after about two answers the next provider takes over. Before that spill-over existed,
+the same test gave p50 54,988 ms and 0.042 requests/s.
+
+Where retrieval time goes (`scripts/profile_retrieval.py --n 20`, one question at a time, p50 ms):
+
+| Step | Apple GPU (MPS) | CPU |
+|---|---|---|
+| Embed question | 25.6 | 26.2 |
+| Dense search (Qdrant) | 66.3 | 46.6 |
+| BM25 | 15.8 | 10.6 |
+| Fuse + fetch chunks | 9.8 | 10.6 |
+| Rerank 30 (MedCPT cross-encoder) | 1,310.6 | 2,984.7 |
+| Total | 1,441.8 | 3,086.6 |
+
+The cross-encoder is 91% (GPU) and 97% (CPU) of retrieval time: the bottleneck. Throughput does not grow
+with concurrency because one retrieval saturates the machine; extra requests queue (and get HTTP 503 after
+20 s).
+
+Failure tests (real service, invalid keys set on purpose):
+
+| Case | Result |
+|---|---|
+| Groq key invalid | 4/4 answered by NVIDIA; Groq's circuit breaker open after 3 failures |
+| All three keys invalid | status `error`, `degraded: true`, 4 papers returned with a "models unavailable" message, 4.2 s |
+
+Semantic cache check (bge-base query vectors, 10 paraphrase pairs and 10 near-miss pairs written by hand):
+paraphrases cosine median 0.900 (min 0.842); near-misses median 0.912 (max 0.989, "adults over 75" vs
+"under 75"). At 0.94: 3 paraphrases served, 1 near-miss wrongly served; at 0.97: 0 and 1. The semantic cache
+is off by default.
+
+Output support check (share of a cited sentence's content words found in its cited passages, 23 real
+answers, 98 cited sentences): median 0.68; flagged below 0.4: 1 sentence. The same sentences moved to cite a
+random other passage: median 0.13; caught below 0.4: 19 of 19.
+
 ## Local language model speed (Apple M3, 8 GB RAM)
 
 One retrieval-style prompt (two abstracts and a question, about 260 prompt tokens), temperature 0, three
