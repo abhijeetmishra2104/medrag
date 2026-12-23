@@ -27,28 +27,27 @@ STAGE = ROOT / "data" / "kaggle"
 FT = ROOT / "data" / "finetune"
 
 BASE = "BAAI/bge-base-en-v1.5"
-# Order matters: worker i of n takes runs i, i+n, ... (balanced by expected length for two GPUs).
+# Order matters: worker i of n takes runs i, i+n, ... (balanced by expected length for two GPUs). Finished
+# runs (copied from the previous output with --resume) are skipped, so new runs go first.
+HN = {"loss": "cached_mnrl", "batch_size": 128}
 PLAN = [
+    # round 2: harder task (5 hard negatives, sharper temperature), checkpoints picked on the golden dev
+    # questions, the batch-size variant without running out of memory, a lower learning rate
+    {"name": "hn1-b32", "loss": "cached_mnrl", "hard_negatives": 1, "batch_size": 32},
+    {"name": "hn5-n20k-golden", "loss": "cached_mnrl", "hard_negatives": 5, "batch_size": 64,
+     "train_rows": 20000, "select_on": "golden"},
+    {"name": "hn1-n20k-lr1e5-golden", **HN, "hard_negatives": 1, "train_rows": 20000, "lr": 1e-5,
+     "select_on": "golden"},
+    {"name": "hn5-n20k-t02-golden", "loss": "cached_mnrl", "hard_negatives": 5, "batch_size": 64,
+     "train_rows": 20000, "scale": 50.0, "select_on": "golden"},
+    # round 1
     {"name": "base", "base_model": BASE, "train": False},
     {"name": "medcpt", "encoder": "medcpt", "train": False},
-    {"name": "hn1", "loss": "cached_mnrl", "hard_negatives": 1, "batch_size": 128},
-    {"name": "inbatch", "loss": "cached_mnrl", "hard_negatives": 0, "batch_size": 128},
-    {
-        "name": "hn1-n20k",
-        "loss": "cached_mnrl",
-        "hard_negatives": 1,
-        "batch_size": 128,
-        "train_rows": 20000,
-    },
-    {"name": "hn1-b32", "loss": "mnrl", "hard_negatives": 1, "batch_size": 32},
-    {
-        "name": "hn1-n5k",
-        "loss": "cached_mnrl",
-        "hard_negatives": 1,
-        "batch_size": 128,
-        "train_rows": 5000,
-    },
-]
+    {"name": "hn1", **HN, "hard_negatives": 1},
+    {"name": "inbatch", **HN, "hard_negatives": 0},
+    {"name": "hn1-n20k", **HN, "hard_negatives": 1, "train_rows": 20000},
+    {"name": "hn1-n5k", **HN, "hard_negatives": 1, "train_rows": 5000},
+]  # fmt: skip
 RUN_CONFIG = {
     "name": DATASET,
     "pip": ["sentence-transformers==6.3.0", "datasets", "accelerate"],

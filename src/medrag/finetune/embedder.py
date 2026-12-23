@@ -56,6 +56,9 @@ class RunConfig:
     patience: int = 2  # stop after this many evaluations without a better validation score
     seed: int = 42
     query_prefix: str = BGE_PREFIX
+    select_on: str = (
+        "validation"  # validation | golden: which in-training score picks the checkpoint
+    )
 
     @classmethod
     def from_dict(cls, d: dict) -> RunConfig:
@@ -96,7 +99,7 @@ def _train(cfg: RunConfig, args, sets: dict[str, EvalSet], run_dir: Path, device
         SentenceTransformerTrainingArguments,
         losses,
     )
-    from sentence_transformers.evaluation import InformationRetrievalEvaluator
+    from sentence_transformers.evaluation import InformationRetrievalEvaluator, SequentialEvaluator
     from sentence_transformers.training_args import BatchSamplers
     from transformers import EarlyStoppingCallback, TrainerCallback
 
@@ -120,24 +123,38 @@ def _train(cfg: RunConfig, args, sets: dict[str, EvalSet], run_dir: Path, device
     else:
         raise ValueError(f"unknown loss {cfg.loss}")
 
-    val = sets["validation"]
-    by_pmid: dict[int, list[int]] = {}
-    for p, pm in val.pmid_of.items():
-        by_pmid.setdefault(pm, []).append(p)
-    pos = {q: {str(p) for pm in g for p in by_pmid.get(pm, [])} for q, g in val.grades.items()}
-    evaluator = InformationRetrievalEvaluator(
-        queries=val.queries,
-        corpus={str(k): v for k, v in val.corpus.items()},
-        relevant_docs=pos,
-        name="val",
-        query_prompt=cfg.query_prefix,
-        batch_size=128,
-        ndcg_at_k=[10],
-        mrr_at_k=[10],
-        accuracy_at_k=[1, 10],
-        precision_recall_at_k=[10],
-        map_at_k=[100],
-        write_csv=False,
+    def ir(es: EvalSet, name: str):
+        by_pmid: dict[int, list[int]] = {}
+        for p, pm in es.pmid_of.items():
+            by_pmid.setdefault(pm, []).append(p)
+        rel = {
+            q: {str(p) for pm, g in gr.items() if g >= 1 for p in by_pmid.get(pm, [])}
+            for q, gr in es.grades.items()
+        }
+        return InformationRetrievalEvaluator(
+            queries=es.queries,
+            corpus={str(k): v for k, v in es.corpus.items()},  # golden: the union of all pools
+            relevant_docs=rel,
+            name=name,
+            query_prompt=cfg.query_prefix,
+            batch_size=128,
+            ndcg_at_k=[10],
+            mrr_at_k=[10],
+            accuracy_at_k=[1, 10],
+            precision_recall_at_k=[10, 20],
+            map_at_k=[100],
+            write_csv=False,
+        )
+
+    evaluator = SequentialEvaluator(
+        [ir(sets["validation"], "val"), ir(sets["golden_dev_pool"], "golden_dev")]
+    )
+    if cfg.select_on not in ("validation", "golden"):
+        raise ValueError(f"select_on must be validation or golden, not {cfg.select_on}")
+    best_metric = (
+        "eval_val_cosine_ndcg@10"
+        if cfg.select_on == "validation"
+        else "eval_golden_dev_cosine_ndcg@10"
     )
 
     steps = int(len(train_ds) // cfg.batch_size * cfg.epochs)
@@ -168,7 +185,7 @@ def _train(cfg: RunConfig, args, sets: dict[str, EvalSet], run_dir: Path, device
         save_steps=eval_steps,
         save_total_limit=2,
         load_best_model_at_end=True,
-        metric_for_best_model="eval_val_cosine_ndcg@10",
+        metric_for_best_model=best_metric,
         greater_is_better=True,
         logging_steps=max(5, eval_steps // 5),
         seed=cfg.seed,
@@ -194,7 +211,8 @@ def _train(cfg: RunConfig, args, sets: dict[str, EvalSet], run_dir: Path, device
         "steps_done": trainer.state.global_step,
         "eval_steps": eval_steps,
         "best_checkpoint": trainer.state.best_model_checkpoint,
-        "best_val_ndcg@10_in_training": trainer.state.best_metric,
+        "best_metric": best_metric,
+        "best_metric_value": trainer.state.best_metric,
         "train_seconds": round(time.time() - started, 1),
         "resumed": resume,
         "stopped_by_time_budget": bool(
