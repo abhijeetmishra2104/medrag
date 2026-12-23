@@ -1,16 +1,38 @@
 # MedRAG
 
-Question answering over 264,503 PubMed research abstracts (96.6% from 2025). Ask a research question; the
-system searches the abstracts with keyword and meaning-based search, re-orders the results with a medical
-cross-encoder, and a free hosted language model writes a short answer in which every claim cites a paper.
-Code checks every citation before the answer is shown, says so when the papers do not answer the question,
-and refuses personal medical advice. Every component was kept only after it was measured on held-out
-questions: on 108 test questions with every top-10 paper judged, hybrid search plus reranking finds 88% of
-the relevant papers in the top 20 (dense search alone: 84%, p < 0.001), and answers score 0.875 for
-correctness (a partly correct answer counts half). Built on an 8 GB laptop and free tiers only; the monthly cost is zero.
+[![CI](https://github.com/abhijeetmishra2104/medrag/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijeetmishra2104/medrag/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+
+Ask a research question; get a short answer from 264,503 PubMed abstracts (96.6% from 2025) in which every
+claim cites a paper, or a plain "the papers do not answer this". Built and measured on an 8 GB laptop and
+free tiers, at zero cost.
+
+- **Retrieval:** keyword + dense search and a PubMed-trained reranker find 88% of the relevant papers in the
+  top 20 on held-out questions; dense search alone finds 84% (p < 0.001).
+- **Answers:** correctness 0.875 on 142 held-out questions; 25 of 26 unanswerable questions declined; 8 of 8
+  personal-advice questions refused. Code checks that every `[n]` points to a paper the model was given.
+- **Negative results kept:** fine-tuning my own embedder and reranker, query rewriting and HyDE were built,
+  measured and left out because they did not help on held-out questions.
+- **How it was measured:** 236 questions drafted by one model from sampled abstracts; relevance judged by a
+  model from another family; questions screened by two models. No person labelled them (see
+  [Limitations](#limitations)).
 
 > **Research answers, not medical advice.** MedRAG summarises published research. It does not diagnose,
 > treat or give personal medical advice. Talk to a qualified clinician about your own health.
+
+A real answer (laptop CPU, the small CI index of 4,965 chunks; a question from the dev set):
+
+> **Q:** Does synchronous telehealth administration of the Alberta Infant Motor Scale show strong agreement
+> with face-to-face evaluations for assessing infant gross motor development?
+>
+> **A:** Yes. A prospective cross-sectional study of 123 infants found that the Alberta Infant Motor Scale
+> administered via synchronous telehealth had an overall intraclass correlation coefficient of 0.99 with
+> face-to-face administration, indicating excellent agreement, especially for older infants [1].
+> *1 cited paper, every citation checked.*
+>
+> [1] Synchronous telehealth and face-to-face administration of the Alberta Infant Motor Scale.
+> *Developmental Medicine and Child Neurology*, 2026. [PMID 40576266](https://pubmed.ncbi.nlm.nih.gov/40576266/)
 
 **Demo:** not online yet. The free Hugging Face Space (`deploy/zerogpu/`) is built and tested locally and
 deploys with one command once a Hugging Face token is set ([how](#public-demo-hugging-face-space)). To run
@@ -19,10 +41,11 @@ deploy/zerogpu/app.py` (needs the index built as in [Quick start](#quick-start-a
 
 ## Results
 
-Held-out test split of the project's own question set (142 questions; the 108 answerable ones carry the
-retrieval metrics). Every setting was chosen on a separate dev split first; these numbers are the single test
-look. Before any comparison, every paper any method put in a top 10 was judged (8,672 relevance labels;
-judged@10 = 1.000), so no method is marked wrong for finding papers earlier methods missed. Values with 95%
+Held-out test split of the project's own question set (142 questions: 108 answerable, 26 unanswerable, 8
+personal advice; the 108 carry the retrieval metrics). Every setting was chosen on a separate dev split first;
+these numbers are the single test look. Before any comparison, the judge model graded every paper any method
+put in a top 10 (8,672 relevance labels), so no method is marked wrong for finding papers that earlier methods
+missed. Values with 95%
 bootstrap intervals and paired permutation p-values are in [docs/RESULTS.md](docs/RESULTS.md).
 
 **Retrieval** ([Ablation summary, final_v1](docs/RESULTS.md#final_v1-test-split-142-questions)):
@@ -33,18 +56,22 @@ bootstrap intervals and paired permutation p-values are in [docs/RESULTS.md](doc
 | + BM25, weighted hybrid | 0.870 | 0.769 | 0.862 | +0.025 (p 0.006) |
 | + MedCPT cross-encoder over the top 30 (**production**) | **0.880** | **0.794** | **0.880** | **+0.043 (p < 0.001)** |
 
-**Answers** (production pipeline: hybrid + MedCPT, six papers to `openai/gpt-oss-120b` on Groq; row R8 in
-[docs/RESULTS.md](docs/RESULTS.md#retrieval-and-answer-quality-own-question-set), judged by Nemotron 3 Ultra; a partly correct answer scores 0.5; answer time is the live model call, without
-rate-limit waits):
+**Answers** (production pipeline: hybrid + MedCPT, six papers to `openai/gpt-oss-120b`, an open-weight model
+served free by Groq; row R8 in [docs/RESULTS.md](docs/RESULTS.md#retrieval-and-answer-quality-own-question-set);
+graded by Nemotron 3 Ultra, NVIDIA's model, a different family from the question writer and the answerer; a
+partly correct answer scores 0.5):
 
-| Answer correctness | Faithfulness | Citation precision / recall | Abstained correctly | Refused correctly | p95 answer time |
-|---|---|---|---|---|---|
-| 0.875 [0.824, 0.921] | 0.989 | 0.998 / 0.880 | 25 of 26 unanswerable | 8 of 8 personal-advice | 1.2 s |
+| Answer correctness | Faithfulness* | Citation precision / recall* | Abstained correctly | Refused correctly |
+|---|---|---|---|---|
+| 0.875 [0.824, 0.921] | 0.989 | 0.998 / 0.880 | 25 of 26 unanswerable | 8 of 8 personal-advice |
 
-The judge agrees with a second, independent model on correctness (Cohen's kappa 0.84) but only weakly on
-faithfulness (kappa 0.44), so read faithfulness as an upper bound. Public checks: the dense retriever
-reproduces published BEIR scores (nDCG@10 nfcorpus 0.374, SciFact 0.740, TREC-COVID 0.779), and the
-answering model scores 0.630 on 100 PubMedQA questions.
+\* Upper bounds. The judge agrees with a second, independent model on correctness (Cohen's kappa 0.84) but
+only weakly on faithfulness (kappa 0.44). Speed on the laptop service: first answer text after 3.4 s (median),
+most of it the reranker; repeated questions come from the cache in 1 ms
+([Serving](docs/RESULTS.md#serving-http-service-on-the-laptop)).
+Public checks: the dense retriever reproduces published BEIR scores (nDCG@10 nfcorpus 0.374, SciFact 0.740,
+TREC-COVID 0.779); on PubMedQA, a reading test where the model sees an abstract without its conclusion, the
+answering model scores 0.630 on 100 questions.
 
 ## How it works
 
@@ -61,8 +88,9 @@ answering model scores 0.630 on 100 PubMedQA questions.
 3. **Search.** Dense and BM25 run in parallel; their scores are fused (weight 0.6 on dense, top 100 from
    each). MedCPT, a cross-encoder trained on PubMed searches, re-orders the top 30 chunks.
 4. **Answer.** Chunks of the same paper merge; the best six papers go to the model with numbered labels.
-   Code checks that every `[n]` points to a paper the model was given and flags sentences its passages do not
-   support. Providers fall back Groq → NVIDIA → Gemini; if all fail, the papers are still returned.
+   Code checks that every `[n]` points to a paper the model was given, and flags a cited sentence when fewer
+   than 40% of its content words appear in its cited passages (a word-overlap check, not a proof of support).
+   Providers fall back Groq → NVIDIA → Gemini; if all fail, the papers are still returned.
 5. **Serve.** FastAPI with server-sent events (papers first, then the answer as it is written, then the
    checked citations), caching, rate limits, a daily answer cap and prompt-injection guards; or the same
    pipeline behind a Gradio page for the free demo host.
