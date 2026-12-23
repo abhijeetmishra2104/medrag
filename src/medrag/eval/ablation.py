@@ -60,6 +60,9 @@ class Row:
     records: list[dict[str, Any]]
     complete: bool
     summary: dict[str, Any] = field(default_factory=dict)
+    vs: str | None = None
+    """Config name of the row this one is compared with in the "vs previous" column (default: the row
+    above). Lets a "not kept" variant be measured against the row it would replace."""
 
 
 def run_grid(
@@ -87,7 +90,9 @@ def run_grid(
             run_dir, records, complete = res.run_dir, res.records, res.complete
             free_accelerator_memory()
         summary = report.summarize(records)
-        rows.append(Row(spec["label"], cfg.name, run_dir, records, complete, summary))
+        rows.append(
+            Row(spec["label"], cfg.name, run_dir, records, complete, summary, spec.get("vs"))
+        )
     return rows
 
 
@@ -146,7 +151,8 @@ def table(
     latency: bool = True,
 ) -> str:
     """Markdown: one line per row with each metric and its 95% interval, then for each of ``delta_keys``
-    the paired change against the row before and against the first row (* marks p < 0.05).
+    the paired change against the row before (or the row a `vs` names) and against the first row
+    (* marks p < 0.05).
     ``latency`` adds the p95 of the whole retrieval call as measured in these runs."""
     delta_keys = list(delta_keys or keys[:1])
     head = ["Step", *keys]
@@ -167,7 +173,8 @@ def table(
                 if not v or v["n"] == 0
                 else f"{fmt(v['mean'])} [{fmt(v['low'])}, {fmt(v['high'])}]"
             )
-        prev = report.compare(rows[i - 1].records, row.records, delta_keys) if i else {}
+        ref = next((r for r in rows if r.config == row.vs), rows[i - 1]) if i else None
+        prev = report.compare(ref.records, row.records, delta_keys) if ref else {}
         tot = report.compare(base, row.records, delta_keys) if i else {}
         for k in delta_keys:
             cells.append(_delta(prev.get(k)))

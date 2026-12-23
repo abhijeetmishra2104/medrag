@@ -39,6 +39,20 @@ def test_table_has_one_line_per_row_and_paired_deltas() -> None:
     assert "p95" not in table(rows, ["ndcg@10"], latency=False)
 
 
+def test_vs_compares_a_variant_with_the_row_it_would_replace() -> None:
+    rows = [
+        _row("base", [0.5] * 20, 30),
+        _row("kept", [0.7] * 20, 230),
+        _row("variant a", [0.6] * 20, 230),
+        _row("variant b", [0.8] * 20, 230),
+    ]
+    rows[3].vs = "kept"
+    md = table(rows, ["ndcg@10"], latency=False).splitlines()
+    assert "-0.100*" in md[4].split("|")[3]  # variant a vs the row above it (kept)
+    assert "+0.100*" in md[5].split("|")[3]  # variant b vs kept, not vs variant a (+0.200)
+    assert "+0.300*" in md[5].split("|")[4]  # and vs the first row
+
+
 def test_stage_p95() -> None:
     assert stage_p95(_recs([0.5] * 5, 100)) == {"first_stage": 50, "rerank": 50, "total": 100}
 
