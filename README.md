@@ -77,7 +77,7 @@ docker compose up --build                          # or: API + Qdrant in Docker 
 |---|---|
 | `POST /ask` | `{"question": "..."}` → server-sent events: `meta`, `sources` (numbered papers), `token` (answer pieces), `done` (checked answer, citations, timings). `"stream": false` returns one JSON object. |
 | `POST /search` | `{"question": "...", "k": 10}` → ranked chunks, no language model. |
-| `GET /healthz` | vector store reachable, state of each language-model provider. |
+| `GET /healthz` | `starting` while models and index load (HTTP 503), then vector store reachable, state of each language-model provider, versions (index, embedder, reranker, prompt, models, commit). |
 | `GET /metrics` | Prometheus metrics: requests, stage latency, cache hits, provider failures, guardrail actions. |
 | `POST /feedback` | `{"run_id": "...", "rating": "up" \| "down"}`, appended to `artifacts/feedback/feedback.jsonl`. |
 
@@ -95,11 +95,43 @@ How it behaves:
   citation is validated and weakly supported sentences are flagged. Every answer carries a "research only,
   not medical advice" notice.
 - **Limits.** Per client: 10 answers a minute (HTTP 429 after that). Per server: one retrieval at a time,
-  queued for up to 20 s (HTTP 503 after that). All settings are under `serve:` in the config
-  (`MEDRAG_SERVE__...` environment variables).
+  queued for up to 20 s (HTTP 503 after that). Optional daily cap on new answers (`serve.daily_answer_cap`):
+  after it, questions get the papers and a message instead of an answer. All settings are under `serve:` in
+  the config (`MEDRAG_SERVE__...` environment variables).
+- **Start-up.** The port opens at once; models and index load in the background and the page shows "waking
+  up" until they are ready. With `serve.start_wait_s` the service also waits for index files and the vector
+  store that are still arriving.
 
 Load test and profiler: `scripts/load_test.py`, `scripts/profile_retrieval.py`. Results are in
 `docs/RESULTS.md`.
+
+### Public demo (Hugging Face Space)
+
+`deploy/space/` holds a Docker Space: Qdrant and the service in one container on the free CPU tier. Public
+models are built into the image; the index (a Qdrant snapshot and the BM25 files) is fetched at start-up from
+a private Hugging Face dataset. API keys are Space secrets, never files.
+
+```bash
+uv run python scripts/deploy_space.py all    # needs HF_TOKEN (write) and the provider keys in .env
+```
+
+`index` uploads the snapshot and BM25 files, `space` uploads the committed code and sets secrets and
+variables, `wait` times a cold start and one question.
+
+## Continuous integration
+
+Every push and pull request runs (`.github/workflows/ci.yml`):
+
+- **Checks:** ruff (lint and format), mypy, the unit tests (offline, no models).
+- **Evaluation gate** (`medrag eval gate`): a small index of the papers judged for the dev questions
+  (4,077 PMIDs in `eval/ci/fixture_pmids.txt`; the abstracts are fetched from NCBI E-utilities at run time and
+  indexed with the same code as the full system). It scores retrieval on the 70 answerable dev questions,
+  before and after the reranker, and replays recorded model replies for the dev smoke questions to check
+  outcomes and citations, so it needs no API keys. It fails if any metric drops below `eval/ci/thresholds.json`.
+- **Secret scan:** gitleaks over the full history.
+
+A manual workflow (`full-eval.yml`) runs the full evaluation against a live index with API keys from the
+repository secrets.
 
 ## Evaluation
 
