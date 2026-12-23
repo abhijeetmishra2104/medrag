@@ -6,3 +6,4 @@
 !configs/
 **/__pycache__
 **/*.pyc
+!deploy/space/start.sh
