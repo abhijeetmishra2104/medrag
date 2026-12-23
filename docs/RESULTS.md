@@ -439,7 +439,7 @@ retrieval only, both runs scored with the same labels; Apple M3:
 | in memory, exact, float32 | 0.7937 | 0.8799 | 0.8797 | 0.9954 | 66.5 | 2.80 GB | artifacts/eval/runs/20261223-134201_hybrid_medcpt_test |
 
 Top-10 paper lists are identical for 139 of 142 questions. With float16 vectors the same run gave the same
-metrics within 0.001 but the first stage took 387 ms (p50): numpy has no fast float16 path on CPU (exact search
+metrics within 0.001 but the first stage took 386 ms (p50): numpy has no fast float16 path on CPU (exact search
 over 299,573 × 768 vectors: float32 18.4 ms, float16 329.3 ms, 10 random queries). Command: `MEDRAG_INDEX__QDRANT_URL=memory
 /usr/bin/time -l uv run medrag eval --config hybrid_medcpt --split test --no-generate --no-judge --no-record`.
 
