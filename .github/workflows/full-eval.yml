@@ -1,0 +1,40 @@
+name: Full evaluation (manual)
+
+# Runs the full golden-set evaluation against a live index and live language models. Needs a reachable
+# Qdrant with the full corpus and API keys in the repository secrets, so it only runs when started by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Evaluation config name (configs/eval/<name>.yaml)
+        default: hybrid_medcpt
+      split:
+        description: Golden split
+        default: test
+
+permissions:
+  contents: read
+
+jobs:
+  full-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      MEDRAG_INDEX__QDRANT_URL: ${{ secrets.QDRANT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen --extra serve --python 3.12
+      - name: Evaluate
+        run: uv run medrag eval --config "${{ inputs.config }}" --split "${{ inputs.split }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-run
+          path: artifacts/eval/runs/

@@ -1,0 +1,10 @@
+# Secret scanning (gitleaks). Default rules, plus one exception: settings fields declare the *names* of
+# environment variables (for example AliasChoices("GROQ_API_KEY", "groq_api_key")), which the generic rule
+# mistakes for keys.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Environment variable names in settings aliases"
+regexTarget = "line"
+regexes = ['''AliasChoices\("[A-Z0-9_]+", "[a-z0-9_]+"\)''']

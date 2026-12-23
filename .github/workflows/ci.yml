@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, type check, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install (locked; CPU-only PyTorch)
+        run: uv sync --frozen --extra serve --python 3.12
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Unit tests
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: uv run pytest -q
+
+  eval-gate:
+    name: Evaluation gate (fixture index, replayed answers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install (locked; CPU-only PyTorch)
+        run: uv sync --frozen --extra serve --python 3.12
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('configs/default.yaml') }}
+      - name: Cache the fixture index
+        uses: actions/cache@v4
+        with:
+          path: data/ci_fixture
+          key: fixture-${{ hashFiles('eval/ci/fixture_pmids.txt', 'src/medrag/ingest/**', 'src/medrag/index/chunk.py', 'src/medrag/index/embed.py', 'src/medrag/index/store.py', 'src/medrag/index/sparse.py', 'src/medrag/index/tokenize.py', 'configs/default.yaml') }}
+      - name: Build the fixture (PubMed records from NCBI E-utilities)
+        run: uv run medrag eval gate build
+      - name: Run the gate
+        run: uv run medrag eval gate run
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-report
+          path: artifacts/gate/report.json
+
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
