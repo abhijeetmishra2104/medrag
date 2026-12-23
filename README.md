@@ -131,8 +131,8 @@ models are built into the image; the index (a Qdrant snapshot and the BM25 files
 a private Hugging Face dataset. API keys are Space secrets, never files.
 
 The free host has 2 CPU cores, so the demo reranks the top 20 passages with MedCPT quantised to int8 instead of
-the top 30 in full precision: on one 2-thread x86 machine that cut the reranker from 13.8 s to 4.0 s per question
-(p50), at a cost of about 0.01 nDCG@10 on the CI fixture (`docs/RESULTS.md`, "Reranker on a small CPU"). The
+the top 30 in full precision: on 2-thread x86 runners that cut the reranker from 13.8 s to 4.0 s per question
+(p50) on one CPU and from 15.3 s to 7.1 s on an older one, at a cost of about 0.01 nDCG@10 on the CI fixture (`docs/RESULTS.md`, "Reranker on a small CPU"). The
 evaluated numbers are for the full-precision setting. The page footer shows which setting is running.
 
 ```bash

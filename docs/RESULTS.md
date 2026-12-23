@@ -403,6 +403,8 @@ only inside one run.
 |---|---|---|---|---|---|
 | 51333445730 | AMD EPYC 9V74 | float32 | 4,779 / 5,480 | 9,565 / 10,447 | 13,756 / 15,964 |
 | 51333445730 | AMD EPYC 9V74 | int8 | 2,056 / 2,413 | 3,994 / 4,446 | 5,810 / 6,894 |
+| 51333430712 | AMD EPYC 7763 | float32 | 5,233 / 6,078 | 10,714 / 11,635 | 15,256 / 17,783 |
+| 51333430712 | AMD EPYC 7763 | int8 | 3,635 / 4,246 | 7,072 / 7,966 | 10,355 / 12,280 |
 | 51322101231 | Intel Xeon Platinum 8573C | float32 | 3,145 / 3,629 | 5,826 / 6,727 | 8,433 / 9,895 |
 | 51326614486 | Intel Xeon 6975P-C | int8 | 1,395 / 1,723 | 2,892 / 3,178 | 4,239 / 4,966 |
 
@@ -420,7 +422,9 @@ laptop, int8 on the runners; the gate's thresholds are recall@10 0.6753 and nDCG
 | int8 @20 (demo setting) | 0.6879 | 0.8337 | passes |
 | int8 @30 | 0.6694 | 0.8241 | fails |
 
-Reranking 10 passages cannot change recall@10. int8 costs 0.002 (depth 10), 0.014 (depth 20) and 0.022 (depth 30) nDCG@10. The demo runs
+int8 is 2.3–2.4× faster than float32 on the EPYC 9V74 and 1.4–1.5× faster on the older EPYC 7763: the gain
+depends on the CPU's int8 instructions, so the demo host's own CPU decides. Reranking 10 passages cannot change
+recall@10. int8 costs 0.002 (depth 10), 0.014 (depth 20) and 0.022 (depth 30) nDCG@10. The demo runs
 int8 at depth 20 (`deploy/space/Dockerfile`); every evaluated number in this file is float32 at depth 30.
 
 ## Serving (HTTP service on the laptop)
