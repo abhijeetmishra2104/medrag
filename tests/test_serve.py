@@ -291,3 +291,29 @@ def test_unsupported_sentence_check():
     assert unsupported_sentences(good, passages) == []
     flagged = unsupported_sentences(f"{good} {bad}", passages)
     assert len(flagged) == 1 and flagged[0]["cited"] == [2]
+
+
+def test_busy_server_answers_503_instead_of_piling_up_work():
+    import threading
+
+    gate = threading.Event()
+
+    class SlowRetriever(FakeRetriever):
+        def search(self, query, k=10, filters=None):
+            gate.wait(5)
+            return super().search(query, k, filters)
+
+    app, svc = make_app([FakeClient("groq/m")], SlowRetriever())
+    svc.queue_timeout_s = 0.2
+    with TestClient(app) as c:
+        import concurrent.futures as cf
+
+        with cf.ThreadPoolExecutor(2) as pool:
+            first = pool.submit(c.post, "/search", json={"question": "statins elderly"})
+            import time
+
+            time.sleep(0.1)
+            second = c.post("/search", json={"question": "statins in diabetes"})
+            gate.set()
+            assert first.result().status_code == 200
+    assert second.status_code == 503 and second.headers["retry-after"] == "5"

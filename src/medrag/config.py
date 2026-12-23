@@ -286,8 +286,11 @@ class ServeSettings(BaseModel):
     query_vector_cache_items: int = Field(default=4096, ge=0)
     semantic_cache_threshold: float | None = Field(default=None, ge=0, le=1)
     """Serve the answer of an earlier question this similar (cosine). None: off (the default)."""
-    prepare_timeout_s: float = Field(default=60.0, gt=0)
-    """Guard + retrieval + rerank must finish within this."""
+    retrieval_slots: int = Field(default=1, ge=1)
+    """Retrievals (embed + search + rerank) running at once. More than the CPU cores can feed makes every
+    request slower; on the 8 GB laptop two at once already collapsed (see the load test)."""
+    queue_timeout_s: float = Field(default=20.0, gt=0)
+    """Longest wait for a retrieval slot before answering 503 "busy"."""
     token_timeout_s: float = Field(default=60.0, gt=0)
     """Longest wait for the next piece of the answer."""
     feedback_path: Path = Path("artifacts/feedback/feedback.jsonl")

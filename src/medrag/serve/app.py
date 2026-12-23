@@ -80,9 +80,33 @@ class Service:
     semantic: SemanticCache | None = None
     metrics: Metrics = field(default_factory=Metrics)
     feedback_path: Path = Path("artifacts/feedback/feedback.jsonl")
-    prepare_timeout_s: float = 60.0
     token_timeout_s: float = 60.0
     health: Callable[[], dict[str, Any]] = lambda: {}
+    retrieval_slots: int = 1
+    queue_timeout_s: float = 20.0
+    _slots: asyncio.Semaphore | None = None
+
+    async def run_model_work(self, fn: Callable[..., Any], *args: Any) -> Any:
+        """Run CPU/GPU-heavy retrieval in a worker thread, at most ``retrieval_slots`` at a time.
+
+        A request first waits for a free slot (up to ``queue_timeout_s``, else :class:`Busy`). Once its work
+        starts it is never abandoned: a thread cannot be stopped, so timing out a running job would only
+        leave it running while the next one starts, and under load the machine would drown in orphaned work.
+        """
+        if self._slots is None:
+            self._slots = asyncio.Semaphore(self.retrieval_slots)
+        try:
+            await asyncio.wait_for(self._slots.acquire(), timeout=self.queue_timeout_s)
+        except TimeoutError:
+            raise Busy(self.queue_timeout_s) from None
+        try:
+            return await run_in_threadpool(fn, *args)
+        finally:
+            self._slots.release()
+
+
+class Busy(Exception):
+    """Every retrieval slot stayed taken for the whole queue timeout."""
 
 
 def passages_payload(result: RAGResult) -> list[dict[str, Any]]:
@@ -178,9 +202,7 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
 
     yield "meta", {"run_id": run_id, "cache": "miss"}
     pipe = svc.pipeline
-    prep = await asyncio.wait_for(
-        run_in_threadpool(pipe.prepare, question), timeout=svc.prepare_timeout_s
-    )
+    prep = await svc.run_model_work(pipe.prepare, question)
     result = prep.result
     result.run_id = run_id
     removed = [
@@ -314,10 +336,13 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
         svc = svc_of(request)
         limit(request, svc, "search")
         t0 = time.perf_counter()
-        chunks = await asyncio.wait_for(
-            run_in_threadpool(svc.pipeline.retriever.search, body.question, body.k),
-            timeout=svc.prepare_timeout_s,
-        )
+        try:
+            chunks = await svc.run_model_work(svc.pipeline.retriever.search, body.question, body.k)
+        except Busy:
+            svc.metrics.requests.labels("search", "busy").inc()
+            raise HTTPException(
+                503, "The server is busy, please retry.", headers={"Retry-After": "5"}
+            ) from None
         ms = round((time.perf_counter() - t0) * 1000, 1)
         svc.metrics.stage_seconds.labels("search").observe(ms / 1000)
         svc.metrics.requests.labels("search", "ok").inc()
@@ -354,9 +379,14 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
                         out["passages"] = data["passages"]
                     elif event == "done":
                         out.update(data)
+            except Busy:
+                svc.metrics.requests.labels("ask", "busy").inc()
+                raise HTTPException(
+                    503, "The server is busy, please retry.", headers={"Retry-After": "5"}
+                ) from None
             except TimeoutError:
                 svc.metrics.requests.labels("ask", "timeout").inc()
-                raise HTTPException(504, "The search took too long.") from None
+                raise HTTPException(504, "The language model took too long.") from None
             svc.metrics.requests.labels("ask", "ok").inc()
             return JSONResponse(out)
 
@@ -369,9 +399,14 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
                         return
                     yield _sse(event, data)
                 svc.metrics.requests.labels("ask", "ok").inc()
+            except Busy:
+                svc.metrics.requests.labels("ask", "busy").inc()
+                yield _sse(
+                    "error", {"message": "The server is busy, please retry in a few seconds."}
+                )
             except TimeoutError:
                 svc.metrics.requests.labels("ask", "timeout").inc()
-                yield _sse("error", {"message": "The search or the language model took too long."})
+                yield _sse("error", {"message": "The language model took too long."})
             except Exception as exc:  # report, do not drop the connection silently
                 log.exception("serve.ask_failed")
                 svc.metrics.requests.labels("ask", "error").inc()
@@ -475,7 +510,8 @@ def build_service(settings=None) -> Service:
         answers=TTLCache(sv.answer_cache_items, sv.answer_cache_ttl_s),
         semantic=semantic,
         feedback_path=sv.feedback_path,
-        prepare_timeout_s=sv.prepare_timeout_s,
         token_timeout_s=sv.token_timeout_s,
+        retrieval_slots=sv.retrieval_slots,
+        queue_timeout_s=sv.queue_timeout_s,
         health=health,
     )
