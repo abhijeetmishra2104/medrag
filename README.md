@@ -126,21 +126,27 @@ Load test and profiler: `scripts/load_test.py`, `scripts/profile_retrieval.py`. 
 
 ### Public demo (Hugging Face Space)
 
-`deploy/space/` holds a Docker Space: Qdrant and the service in one container on the free CPU tier. Public
-models are built into the image; the index (a Qdrant snapshot and the BM25 files) is fetched at start-up from
-a private Hugging Face dataset. API keys are Space secrets, never files.
+Free Hugging Face accounts can host Gradio Spaces on ZeroGPU (a GPU lent for each call); creating a Docker or
+CPU Gradio Space needs a paid plan (Hugging Face's Spaces docs, December 2026). So the demo has two forms:
 
-The free host has 2 CPU cores, so the demo reranks the top 20 passages with MedCPT quantised to int8 instead of
-the top 30 in full precision: on 2-thread x86 runners that cut the reranker from 13.8 s to 4.0 s per question
-(p50) on one CPU and from 15.3 s to 7.1 s on an older one, at a cost of about 0.01 nDCG@10 on the CI fixture (`docs/RESULTS.md`, "Reranker on a small CPU"). The
-evaluated numbers are for the full-precision setting. The page footer shows which setting is running.
+- `deploy/zerogpu/` (default, free): a Gradio page over the same service code. The index is held in memory
+  (`index.qdrant_url: memory`, exact search; on the test split it gives the same scores as Qdrant, see
+  `docs/RESULTS.md`, "In-memory index") and MedCPT reranks the top 30 on the lent GPU.
+- `deploy/space/`: a Docker Space with Qdrant and the HTTP service in one container on a 2-core CPU. There the
+  demo reranks the top 20 with MedCPT quantised to int8 instead of the top 30 in full precision: on 2-thread
+  x86 runners that cut the reranker from 13.8 s to 4.0 s per question (p50) on one CPU and from 15.3 s to 7.1 s
+  on an older one, at a cost of about 0.01 nDCG@10 on the CI fixture (`docs/RESULTS.md`, "Reranker on a small
+  CPU").
 
 ```bash
-uv run python scripts/deploy_space.py all    # needs HF_TOKEN (write) and the provider keys in .env
+uv run --with gradio_client python scripts/deploy_space.py all    # needs HF_TOKEN (write) and provider keys in .env
+uv run python scripts/deploy_space.py all --kind docker           # the Docker form
 ```
 
-`index` uploads the snapshot and BM25 files, `space` uploads the committed code and sets secrets and
-variables, `wait` times a cold start and one question.
+`index` uploads the index files to a private dataset, `space` uploads the committed app and sets secrets and
+variables (API keys are Space secrets, never files), `wait` times a cold start and one question. The page
+footer shows the commit, index, models and prompt version that are running. Local run of the Gradio form:
+`MEDRAG_INDEX__QDRANT_URL=memory uv run --extra serve --with gradio python deploy/zerogpu/app.py`.
 
 ## Continuous integration
 
