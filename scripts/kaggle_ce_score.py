@@ -29,54 +29,77 @@ KERNEL = "medrag-ce-score"
 STAGE = ROOT / "data" / "kaggle"
 
 KERNEL_SCRIPT = r"""
-import glob, json, os, shutil, time
+import glob, json, os, shutil, subprocess, sys, time
+
+out = "/kaggle/working/scores"
+os.makedirs(out, exist_ok=True)
+
+WORKER = r'''
+import glob, json, os, sys, time
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 from sentence_transformers import CrossEncoder
 
+worker, workers, half, budget = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3] == "1", float(sys.argv[4])
 src = os.path.dirname(glob.glob("/kaggle/input/**/pairs.parquet", recursive=True)[0])
 out = "/kaggle/working/scores"
-os.makedirs(out, exist_ok=True)
-for f in glob.glob("/kaggle/input/**/scores/scores-*.parquet", recursive=True):  # resume
-    if not os.path.exists(os.path.join(out, os.path.basename(f))):
-        shutil.copy2(f, out)
 t = pq.read_table(f"{src}/texts.parquet")
 texts = dict(zip(t.column("point_id").to_pylist(), t.column("text").to_pylist()))
 pairs = pq.read_table(f"{src}/pairs.parquet").to_pylist()
 ce = CrossEncoder("ncbi/MedCPT-Cross-Encoder", device="cuda", max_length=512,
                   activation_fn=torch.nn.Identity())
-if HALF:
+if half:
     ce.model.half()
-print("gpu", torch.cuda.get_device_name(0), len(pairs), "queries", len(texts), "texts", HALF, flush=True)
+print(worker, "gpu", torch.cuda.get_device_name(0), len(pairs), "queries", flush=True)
 SHARD, t_start, report = 2000, time.time(), []
-for si in range(0, len(pairs), SHARD):
-    path = f"{out}/scores-{si // SHARD:05d}.parquet"
+for k, si in enumerate(range(0, len(pairs), SHARD)):
+    if k % workers != worker:
+        continue
+    path = f"{out}/scores-{k:05d}.parquet"
     if os.path.exists(path):
         continue
-    if time.time() - t_start > BUDGET:
+    if time.time() - t_start > budget:
         print("time budget reached", flush=True)
         break
     t0 = time.time()
     part = pairs[si : si + SHARD]
     flat = [(r["query"], texts[p]) for r in part for p in r["point_ids"]]
     order = np.argsort([len(p) for _, p in flat], kind="stable")
-    raw = ce.predict([flat[i] for i in order], batch_size=128, show_progress_bar=False, convert_to_numpy=True)
+    raw = ce.predict([flat[i] for i in order], batch_size=128, show_progress_bar=False,
+                     convert_to_numpy=True)
     scores = np.empty(len(flat), dtype=np.float32)
     scores[order] = np.asarray(raw, dtype=np.float32).reshape(-1)
-    rows, k = [], 0
+    rows, j = [], 0
     for r in part:
         n = len(r["point_ids"])
-        rows.append({"qid": r["qid"], "point_ids": r["point_ids"], "scores": scores[k : k + n].tolist()})
-        k += n
+        rows.append({"qid": r["qid"], "point_ids": r["point_ids"], "scores": scores[j : j + n].tolist()})
+        j += n
     pq.write_table(pa.Table.from_pylist(rows), path + ".tmp")
     os.replace(path + ".tmp", path)
     secs = time.time() - t0
-    report.append({"shard": si // SHARD, "pairs": len(flat), "seconds": round(secs, 1)})
-    print(f"shard {si // SHARD}: {len(flat)} pairs in {secs:.0f} s ({len(flat) / secs:.0f}/s)", flush=True)
-json.dump({"gpu": torch.cuda.get_device_name(0), "half": HALF, "shards": report,
-           "seconds": round(time.time() - t_start, 1)}, open("/kaggle/working/report.json", "w"))
+    report.append({"shard": k, "pairs": len(flat), "seconds": round(secs, 1)})
+    print(worker, f"shard {k}: {len(flat)} pairs in {secs:.0f} s ({len(flat) / secs:.0f}/s)", flush=True)
+json.dump({"gpu": torch.cuda.get_device_name(0), "half": half, "shards": report,
+           "seconds": round(time.time() - t_start, 1)}, open(f"/kaggle/working/report-{worker}.json", "w"))
+'''
+
+for f in glob.glob("/kaggle/input/**/scores/scores-*.parquet", recursive=True):  # resume
+    if not os.path.exists(os.path.join(out, os.path.basename(f))):
+        shutil.copy2(f, out)
+open("/tmp/ce_worker.py", "w").write(WORKER)
+import torch
+n = max(torch.cuda.device_count(), 1)
+print("GPUs:", n, flush=True)
+args = ["1" if HALF else "0", str(BUDGET)]
+procs = [subprocess.Popen([sys.executable, "/tmp/ce_worker.py", str(i), str(n), *args],
+                          env=dict(os.environ, CUDA_VISIBLE_DEVICES=str(i))) for i in range(n)]
+print("exit codes", [p.wait() for p in procs], flush=True)
+reports = [json.load(open(f)) for f in sorted(glob.glob("/kaggle/working/report-*.json"))]
+json.dump({"gpu": reports[0]["gpu"] if reports else None, "half": HALF, "workers": reports,
+           "seconds": max((r["seconds"] for r in reports), default=0)},
+          open("/kaggle/working/report.json", "w"))
 """
 
 
