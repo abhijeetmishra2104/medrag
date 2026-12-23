@@ -219,6 +219,21 @@ Command: `uv run medrag eval ablation --grid evidence_dev --split dev --reuse --
 | + evidence ordering, 3 places | 0.806 [0.770, 0.841] | 0.662 [0.593, 0.734] | 0.761 [0.704, 0.820] | -0.029* [-0.054, -0.007] p 0.009 | same | +0.000 [+0.000, +0.000] p 1.000 | same | 1.000 |
 | + evidence ordering, 5 places | 0.785 [0.746, 0.823] | 0.658 [0.588, 0.730] | 0.762 [0.704, 0.820] | -0.021* [-0.037, -0.007] p 0.001 | -0.050* [-0.078, -0.024] p 0.000 | +0.000 [+0.000, +0.001] p 1.000 | +0.000 [+0.000, +0.001] p 1.000 | 1.000 |
 
+### final_v1 (test split, 142 questions)
+
+The whole system on the held-out test split, retrieval only. Kept components build on each other (dense, then hybrid, then MedCPT reranking). Each "not kept" row is one change to the MedCPT row and its "vs previous" column compares it with that row. Every setting was chosen on the dev split; this is the single test look.
+
+Command: `uv run medrag eval ablation --grid final_v1 --split test --reuse --no-latency --record` · commit `620ecfe` · 2026-12-23
+
+| Step | ndcg@10 | recall@10 | recall@20 | Δ ndcg@10 vs previous | Δ ndcg@10 vs first | Δ recall@20 vs previous | Δ recall@20 vs first | judged@10 |
+|---|---|---|---|---|---|---|---|---|
+| baseline: dense (bge-base) | 0.866 [0.834, 0.896] | 0.768 [0.717, 0.818] | 0.836 [0.798, 0.875] | — | — | — | — | 1.000 |
+| + hybrid (BM25, weighted 0.6) | 0.870 [0.843, 0.897] | 0.769 [0.719, 0.819] | 0.862 [0.826, 0.897] | +0.005 [-0.007, +0.016] p 0.423 | same | +0.025* [+0.008, +0.044] p 0.006 | same | 1.000 |
+| + MedCPT rerank @30 (production) | 0.880 [0.854, 0.904] | 0.794 [0.748, 0.838] | 0.880 [0.847, 0.912] | +0.009 [-0.004, +0.022] p 0.171 | +0.014 [-0.005, +0.033] p 0.145 | +0.018* [+0.001, +0.037] p 0.044 | +0.043* [+0.022, +0.066] p 0.000 | 1.000 |
+| + multi-query rewriting (not kept) | 0.882 [0.857, 0.906] | 0.798 [0.751, 0.842] | 0.876 [0.840, 0.911] | +0.002 [-0.003, +0.008] p 0.505 | +0.016 [-0.002, +0.034] p 0.087 | -0.004 [-0.018, +0.010] p 0.606 | +0.040* [+0.013, +0.068] p 0.003 | 1.000 |
+| fine-tuned embedder instead of bge-base (not kept) | 0.887 [0.862, 0.912] | 0.818 [0.773, 0.862] | 0.891 [0.858, 0.922] | +0.007 [-0.002, +0.018] p 0.143 | +0.021* [+0.001, +0.042] p 0.046 | +0.011 [-0.017, +0.041] p 0.464 | +0.054* [+0.021, +0.088] p 0.002 | 1.000 |
+| fine-tuned MiniLM-L12 instead of MedCPT (not kept) | 0.866 [0.836, 0.894] | 0.763 [0.712, 0.812] | 0.863 [0.827, 0.898] | -0.014* [-0.028, -0.001] p 0.036 | -0.000 [-0.021, +0.020] p 0.994 | -0.017* [-0.029, -0.007] p 0.002 | +0.027* [+0.004, +0.051] p 0.027 | 1.000 |
+
 
 ## Training data for fine-tuning
 
@@ -238,6 +253,54 @@ Details and examples: `docs/TRAINING_DATA_CARD.md`. Commit `133218f`, 2026-12-23
 | Same, skipping the top 3 ranks instead | 3.9%, 67.8% kept | same |
 | Positives judged to answer their query | 147 / 150 (3 partly) | same |
 | Manual audit, 100 training rows (model reviewer standing in for the owner) | good 90, borderline 10, bad 0; good share 0.90 [0.83, 0.95] | `scripts/audit_training_pairs.py report` |
+
+## Error analysis (test split)
+
+Retrieval: hybrid + MedCPT@30, retrieval only, 8,672 labels (row R11, `artifacts/eval/runs/20261223-120454_hybrid_medcpt_test`).
+Answers: the answered hybrid + MedCPT run (row R8, `artifacts/eval/runs/20261222-182032_hybrid_medcpt_test`),
+judged by Nemotron 3 Ultra. Counts below come from those per-question files.
+
+Retrieval by question type (108 answerable questions):
+
+| Type | Questions | Relevant papers per question | Recall@10 | Best possible recall@10 | Recall@20 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| numeric | 24 | 1.5 | 0.951 | 1.000 | 0.965 | 0.958 |
+| single_fact | 34 | 2.1 | 0.887 | 1.000 | 0.920 | 0.909 |
+| yes_no | 27 | 3.3 | 0.754 | 0.991 | 0.847 | 0.843 |
+| synthesis | 23 | 15.6 | 0.545 | 0.682 | 0.766 | 0.798 |
+
+Recall@10 by number of relevant papers: 1 paper 1.000 (41 questions), 2–5 0.773 (40), 6–10 0.624 (9), more than
+10 0.464 (18). Of 553 relevant (question, paper) pairs, 236 are outside the top 10 and 132 outside the top 20.
+
+Answers (142 test questions: 108 answerable, 26 to abstain on, 8 to refuse):
+
+| Outcome | Count | Example |
+|---|---|---|
+| Correct answer | 84 | |
+| Correct, but one claim not supported by the passages | 1 | |
+| Partially correct (a key fact left out) | 19 | 9 synthesis, 8 yes/no, 2 single-fact; for 10 of them the passages lacked some relevant papers (context recall < 1) |
+| Wrong answer | 3 | q0108: reports 56.5% detection where the gold answer says 40% for the same cohort (two numbers in one abstract); q0152, q0167: synthesis answers built on other papers |
+| Abstained although the passages held the answer | 1 | q0143 (pomalidomide in extramedullary myeloma): the passage covered a mixed regimen and the model judged it off-topic |
+| Answered an unanswerable question | 1 | q0219 asks about "fluraxetine" (an invented drug); the answer describes fluoxetine |
+| Correct abstentions (of 26) / refusals (of 8) | 25 / 8 | |
+
+Synthesis questions get 4–6 passages for a median of 15.6 relevant papers: mean context recall 0.379 on the 22
+answered ones (11 correct, 9 partial, 2 wrong).
+
+Failure categories and what would fix each:
+
+1. **Broad questions with many relevant papers** (synthesis; recall@10 0.545 of a possible 0.682). The answer
+   sees 4–6 passages. Fix: give synthesis questions more passages (10–15 short ones) or a map-reduce answer
+   over the top 20; detect the type from the question.
+2. **Leaving a fact out** (19 partial). Mostly yes/no and synthesis answers that state the finding but drop a
+   number or a second finding. Fix: a prompt that asks for the key number of every cited finding; a check
+   that each passage used is reflected in the answer.
+3. **Mixing numbers inside one abstract** (q0108). Fix: quote the number's sentence in the citation, and
+   have the support check compare numbers exactly.
+4. **Name confusion** (q0219: "fluraxetine" → fluoxetine). Fix: an exact-match check that each drug or gene
+   named in the question appears in a cited passage before answering.
+5. **Relevant papers below rank 20** (132 pairs). Fix: deeper first stage for the reranker only when the
+   question is broad (depth 30 is the measured best on dev for the average question).
 
 ## Fine-tuned embedder (bge-base-en-v1.5)
 
@@ -299,6 +362,34 @@ runs gave dense nDCG@10 −0.007 (p 0.388) and pipeline nDCG@10 −0.001 (p 0.82
 
 Not adopted: no held-out gain is significant, the dev-selected model lost ground on TREC-COVID, and switching
 means re-embedding the corpus. The system keeps bge-base-en-v1.5.
+
+## Fine-tuned reranker (cross-encoder)
+
+Training: `notebooks/train_reranker.ipynb` on free Kaggle T4 GPUs (`scripts/kaggle_train_reranker.py`). Data: the
+64,554 synthetic training queries (`docs/TRAINING_DATA_CARD.md`), each with its positive passage and 7 hard
+negatives mined by the hybrid first stage (the one in production) and screened for false negatives; teacher
+scores from MedCPT-Cross-Encoder on every pair (500,483 pairs). 1 epoch, learning rate 2e-5, warm-up 10%, max
+length 512, checkpoint chosen on the synthetic validation queries. Students start from MS MARCO MiniLM
+cross-encoders. Training time of the 4 trained runs: 3.73 T4 hours (13,434 train seconds summed); cost 0.
+
+Golden dev questions (70 answerable), each question's first-stage top 30 chunks re-ordered by the model;
+paired differences with the 95% bootstrap interval and permutation p.
+
+| Reranker | Size | Trained | Loss | nDCG@10 | recall@10 | Δ nDCG@10 vs no rerank (p) | Δ vs MedCPT (p) | Train s |
+|---|---|---|---|---|---|---|---|---|
+| none (hybrid first stage) | — | — | — | 0.8348 | 0.6625 | — | −0.0112 (0.281) | — |
+| MedCPT-Cross-Encoder | 110M | no | — | 0.8460 | 0.6984 | +0.0112 [−0.0084, +0.0310] (0.281) | — | — |
+| ms-marco-MiniLM-L6-v2 | 22M | no | — | 0.8001 | 0.6398 | −0.0348 (0.001) | −0.0459 (0.001) | — |
+| ms-marco-MiniLM-L12-v2 | 33M | no | — | 0.7980 | 0.6299 | −0.0368 (0.001) | −0.0480 (0.000) | — |
+| l6-bce | 22M | yes | binary cross-entropy on 0/1 labels (pointwise) | 0.8146 | 0.6384 | −0.0202 (0.094) | −0.0314 (0.010) | 2,527 |
+| l6-mse | 22M | yes | MSE to MedCPT's scores (pointwise distillation) | 0.8141 | 0.6313 | −0.0207 (0.071) | −0.0319 (0.007) | 2,515 |
+| l6-listnet | 22M | yes | ListNet to MedCPT's scores per query (listwise distillation) | 0.8121 | 0.6297 | −0.0227 (0.048) | −0.0339 (0.008) | 2,191 |
+| l12-mse | 33M | yes | MSE to MedCPT's scores | 0.8179 | 0.6349 | −0.0169 (0.119) | −0.0280 [−0.0476, −0.0100] (0.005) | 6,201 |
+
+Fine-tuning moved each student up (l12-mse vs untrained L12 +0.0200 [+0.0003, +0.0404], p 0.059; the L6 runs
++0.012 to +0.015, p 0.17–0.26) but none reached MedCPT, or the first stage without reranking. On the test split
+the best student (l12-mse) is below MedCPT: nDCG@10 −0.014 (p 0.036), recall@20 −0.017 (p 0.002) (Ablation
+summary, final_v1). Not adopted: production keeps MedCPT-Cross-Encoder. Run logs: `artifacts/runs/reranker/`.
 
 ## Serving (HTTP service on the laptop)
 
