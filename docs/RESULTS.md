@@ -427,6 +427,22 @@ depends on the CPU's int8 instructions, so the demo host's own CPU decides. Rera
 recall@10. int8 costs 0.002 (depth 10), 0.014 (depth 20) and 0.022 (depth 30) nDCG@10. The demo runs
 int8 at depth 20 (`deploy/space/Dockerfile`); every evaluated number in this file is float32 at depth 30.
 
+## In-memory index (no Qdrant server)
+
+For hosts that cannot run a Qdrant server, `index.qdrant_url: memory` keeps every chunk vector (float32) and
+payload in the process and searches exactly (`src/medrag/index/memory.py`). Test split, hybrid + MedCPT@30,
+retrieval only, both runs scored with the same labels; Apple M3:
+
+| Store | recall@10 | recall@20 | nDCG@10 | MRR@10 | first stage p50 (ms) | process peak memory | Run |
+|---|---|---|---|---|---|---|---|
+| Qdrant (HNSW, int8 scalar quantisation + rescoring) | 0.7937 | 0.8799 | 0.8797 | 0.9954 | 61.0 | (Qdrant in Docker) | artifacts/eval/runs/20261223-120454_hybrid_medcpt_test |
+| in memory, exact, float32 | 0.7937 | 0.8799 | 0.8797 | 0.9954 | 66.5 | 2.80 GB | artifacts/eval/runs/20261223-134201_hybrid_medcpt_test |
+
+Top-10 paper lists are identical for 139 of 142 questions. With float16 vectors the same run gave the same
+metrics within 0.001 but the first stage took 387 ms (p50): numpy has no fast float16 path on CPU (exact search
+over 299,573 × 768 vectors: float32 18.4 ms, float16 329.3 ms, 10 random queries). Command: `MEDRAG_INDEX__QDRANT_URL=memory
+/usr/bin/time -l uv run medrag eval --config hybrid_medcpt --split test --no-generate --no-judge --no-record`.
+
 ## Serving (HTTP service on the laptop)
 
 Apple M3, 8 GB RAM, 2026-12-23. Configuration of the time: hybrid retrieval (bge-base + BM25), MedCPT
