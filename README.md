@@ -163,6 +163,25 @@ Every push and pull request runs (`.github/workflows/ci.yml`):
 A manual workflow (`full-eval.yml`) runs the full evaluation against a live index with API keys from the
 repository secrets.
 
+## Running cost
+
+Zero. Nothing in this project needs a payment card. Each free tier it uses, and the limits that matter:
+
+| Service | Used for | Limits that matter (as observed or published, December 2026) |
+|---|---|---|
+| Groq (free plan) | main answer model, `openai/gpt-oss-120b` | response headers say 100 requests/day for this model (the docs say more); 8,000 tokens/min |
+| NVIDIA API catalog (free developer access) | evaluation judge; second answer model | no published limits; HTTP 429 when calls come faster than about 30/min |
+| Google AI Studio (free tier) | third answer model, `gemini-3.5-flash-lite` | per-minute limits not public; free-tier prompts may be used by Google; frequent 503s |
+| NCBI (PubMed baseline FTP and E-utilities) | the corpus; the CI fixture | the client keeps to one request every 2 s |
+| Kaggle notebooks | corpus embedding, query generation, fine-tuning | 30 GPU hours/week (`kaggle quota`) |
+| GitHub Actions | CI and the evaluation gate | free on public repositories (standard runners) |
+| Hugging Face Hub | models, private dataset with the index | free storage for the files here |
+| Hugging Face Spaces (ZeroGPU) | the public demo | free accounts: up to 2 ZeroGPU Spaces; GPU time per visitor per day (2 min signed out, 5 min signed in) |
+
+To stay inside these on a public demo: per-client rate limit, questions of 3–1,000 characters, at most 300 new
+answers per UTC day (`serve.daily_answer_cap`; after that the demo still lists the papers), answers cached,
+and Groq → NVIDIA → Gemini fallback with a clear "try again in a minute" message when all are rate-limited.
+
 ## Evaluation
 
 Every change is scored on the same test questions before it is kept. Results go to `docs/RESULTS.md`.
