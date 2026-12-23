@@ -19,6 +19,7 @@ dependencies = [
     "qdrant-client>=1.20.1",
     "sentence-transformers>=6.3.0",
     "tokenizers>=0.23.3",
+    "torch>=2.15.0,<2.16",
     "typer>=0.12",
 ]
 
@@ -75,3 +76,12 @@ files = ["src/medrag"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 check_untyped_defs = false
+
+# Linux (CI, Docker, the demo host) gets CPU-only PyTorch: the default Linux wheels bundle CUDA (GBs).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
