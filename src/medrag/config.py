@@ -298,6 +298,9 @@ class ServeSettings(BaseModel):
     """Longest wait for a retrieval slot before answering 503 "busy"."""
     token_timeout_s: float = Field(default=60.0, gt=0)
     """Longest wait for the next piece of the answer."""
+    start_wait_s: float = Field(default=0.0, ge=0)
+    """At start-up, keep retrying for this long while the index files or the vector store are not ready yet
+    (on a host that fetches the index as it starts). 0: fail at once."""
     daily_answer_cap: int | None = Field(default=None, ge=0)
     """Most new (not cached) language-model answers per UTC day, for a public demo on free quotas. After
     that, questions get the papers without a written answer. None: no cap."""

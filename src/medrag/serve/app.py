@@ -328,6 +328,12 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
     yield "done", done
 
 
+def _start_wait(settings) -> float:
+    from medrag.config import load_settings
+
+    return float((settings or load_settings()).serve.start_wait_s)
+
+
 def create_app(settings=None, service: Service | None = None) -> FastAPI:
     """The app. Without ``service`` the real pipeline is built from ``settings`` at start-up."""
 
@@ -344,12 +350,23 @@ def create_app(settings=None, service: Service | None = None) -> FastAPI:
             # Built in the background so the port opens at once: a host that has just woken the app sees
             # it answer (``/healthz`` says "starting", the page says "waking up") instead of timing out.
             t = time.perf_counter()
-            try:
-                svc = await run_in_threadpool(build_service, settings)
-            except Exception as exc:
-                app.state.start_error = f"{type(exc).__name__}: {exc}"[:300]
-                log.exception("serve.start_failed")
-                return
+            wait = _start_wait(settings)
+            svc: Service | None = None
+            while True:
+                try:
+                    if svc is None:  # fails while the index files are still arriving
+                        svc = await run_in_threadpool(build_service, settings)
+                    if wait and not (await run_in_threadpool(svc.health)).get("store", True):
+                        raise RuntimeError("the vector store is not ready")
+                    break
+                except Exception as exc:
+                    if time.perf_counter() - t < wait:
+                        log.info("serve.waiting", extra={"fields": {"reason": str(exc)[:200]}})
+                        await asyncio.sleep(5)
+                        continue
+                    app.state.start_error = f"{type(exc).__name__}: {exc}"[:300]
+                    log.exception("serve.start_failed")
+                    return
             svc.startup_s = round(time.perf_counter() - t, 1)
             app.state.svc = svc
             log.info(
