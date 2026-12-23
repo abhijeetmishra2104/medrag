@@ -1,0 +1,10 @@
+{
+  "retrieval.recall@10": 0.6753,
+  "retrieval.ndcg@10": 0.8259,
+  "retrieval.mrr@10": 0.98,
+  "first_stage.recall@10": 0.6318,
+  "first_stage.recall@30": 0.8369,
+  "answers.outcome_accuracy": 0.8167,
+  "answers.citations_valid": 0.9,
+  "answers.cited_relevant_share": 0.8231
+}

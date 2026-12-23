@@ -24,6 +24,11 @@ def _command_line() -> str:
     return f"`uv run medrag {args}`"
 
 
+from medrag.eval.gate import app as gate_app  # noqa: E402
+
+app.add_typer(gate_app, name="gate")
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
