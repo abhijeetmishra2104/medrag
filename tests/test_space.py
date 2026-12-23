@@ -102,12 +102,15 @@ def test_configure_keeps_values_already_set(monkeypatch, tmp_path: Path) -> None
     monkeypatch.setenv("MEDRAG_INDEX__CHUNKS_DIR", "/custom")
     monkeypatch.delenv("MEDRAG_INDEX__VECTORS_DIR", raising=False)
     monkeypatch.delenv("MEDRAG_RETRIEVAL__SPARSE__INDEX_DIR", raising=False)
+    for key in space.HOST_DEFAULTS:
+        monkeypatch.delenv(key, raising=False)
     space.configure(tmp_path)
     import os
 
     assert os.environ["MEDRAG_INDEX__QDRANT_URL"] == "memory"
     assert os.environ["MEDRAG_INDEX__CHUNKS_DIR"] == "/custom"
     assert os.environ["MEDRAG_INDEX__VECTORS_DIR"] == str(tmp_path / "vectors")
+    assert os.environ["MEDRAG_SERVE__DAILY_ANSWER_CAP"] == "300"
 
 
 def test_footer() -> None:

@@ -27,13 +27,26 @@ MAX_QUESTION_CHARS = 1000
 MIN_QUESTION_CHARS = 3
 
 
+HOST_DEFAULTS = {
+    # A public demo on free language-model quotas: at most this many new answers per UTC day; after
+    # that, questions get the papers without a written answer (the same value as the Docker form).
+    "MEDRAG_SERVE__DAILY_ANSWER_CAP": "300",
+    "MEDRAG_LOG_JSON": "true",
+    "MEDRAG_RAG__TRACE_PATH": "/tmp/medrag/traces.jsonl",
+    "MEDRAG_SERVE__FEEDBACK_PATH": "/tmp/medrag/feedback.jsonl",
+    "MEDRAG_LLM__CACHE__PATH": "/tmp/medrag/llm.sqlite",
+    "TOKENIZERS_PARALLELISM": "false",
+}
+
+
 def configure(data_dir: Path) -> None:
-    """Point the settings at the downloaded index (Space variables, if set, win)."""
+    """Point the settings at the downloaded index and set the host defaults (Space variables win)."""
     defaults = {
         "MEDRAG_INDEX__QDRANT_URL": "memory",
         "MEDRAG_INDEX__CHUNKS_DIR": str(data_dir / "chunks"),
         "MEDRAG_INDEX__VECTORS_DIR": str(data_dir / "vectors"),
         "MEDRAG_RETRIEVAL__SPARSE__INDEX_DIR": str(data_dir / "bm25"),
+        **HOST_DEFAULTS,
     }
     for key, value in defaults.items():
         os.environ.setdefault(key, value)
