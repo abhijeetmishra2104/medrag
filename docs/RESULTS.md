@@ -391,6 +391,38 @@ Fine-tuning moved each student up (l12-mse vs untrained L12 +0.0200 [+0.0003, +0
 the best student (l12-mse) is below MedCPT: nDCG@10 −0.014 (p 0.036), recall@20 −0.017 (p 0.002) (Ablation
 summary, final_v1). Not adopted: production keeps MedCPT-Cross-Encoder. Run logs: `artifacts/runs/reranker/`.
 
+## Reranker on a small CPU (2 threads)
+
+The free demo host has 2 CPU cores and no GPU. MedCPT-Cross-Encoder timed per question on the CI fixture's
+first-stage candidates (70 dev questions; `uv run medrag eval gate latency --threads 2 --depths 10,20,30`, run
+by the manual workflow `rerank-latency.yml` on GitHub-hosted x86 runners). The runners' CPUs differ from run to
+run, so float32 and int8 (dynamic quantisation of the linear layers, `retrieval.rerank.quantize`) are compared
+only inside one run.
+
+| Run | CPU | Precision | depth 10 p50 / p95 (ms) | depth 20 | depth 30 |
+|---|---|---|---|---|---|
+| 51333445730 | AMD EPYC 9V74 | float32 | 4,779 / 5,480 | 9,565 / 10,447 | 13,756 / 15,964 |
+| 51333445730 | AMD EPYC 9V74 | int8 | 2,056 / 2,413 | 3,994 / 4,446 | 5,810 / 6,894 |
+| 51322101231 | Intel Xeon Platinum 8573C | float32 | 3,145 / 3,629 | 5,826 / 6,727 | 8,433 / 9,895 |
+| 51326614486 | Intel Xeon 6975P-C | int8 | 1,395 / 1,723 | 2,892 / 3,178 | 4,239 / 4,966 |
+
+Quality of the same settings on the CI fixture (the papers judged for the dev questions; `uv run medrag eval
+gate run` with `MEDRAG_RETRIEVAL__RERANK__DEPTH` and `MEDRAG_RETRIEVAL__RERANK__QUANTIZE`; float32 on the
+laptop, int8 on the runners; the gate's thresholds are recall@10 0.6753 and nDCG@10 0.8259):
+
+| Setting | recall@10 | nDCG@10 | Gate |
+|---|---|---|---|
+| no reranking (first stage) | 0.6518 | — | — |
+| float32 @10 | 0.6518 | 0.8315 | fails (recall) |
+| float32 @20 | 0.6961 | 0.8473 | passes |
+| float32 @30 (evaluated setting) | 0.6953 | 0.8459 | passes |
+| int8 @10 | 0.6518 | 0.8293 | fails (recall) |
+| int8 @20 (demo setting) | 0.6879 | 0.8337 | passes |
+| int8 @30 | 0.6694 | 0.8241 | fails |
+
+Reranking 10 passages cannot change recall@10. int8 costs 0.002 (depth 10), 0.014 (depth 20) and 0.022 (depth 30) nDCG@10. The demo runs
+int8 at depth 20 (`deploy/space/Dockerfile`); every evaluated number in this file is float32 at depth 30.
+
 ## Serving (HTTP service on the laptop)
 
 Apple M3, 8 GB RAM, 2026-12-23. Configuration of the time: hybrid retrieval (bge-base + BM25), MedCPT
