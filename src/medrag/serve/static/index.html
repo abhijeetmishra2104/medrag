@@ -52,6 +52,10 @@
   td.num { text-align: right; }
   .feedback { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
   .hidden { display: none; }
+  .wake { background: var(--accent-soft); color: var(--fg); border-radius: 8px; padding: 10px 14px;
+          font-size: .92rem; margin-bottom: 16px; }
+  footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted);
+           font-size: .8rem; overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: no-preference) { #answer.streaming { transition: border-color .2s; border-color: var(--accent); } }
 </style>
 </head>
@@ -62,6 +66,8 @@
   <div class="notice" role="note">Research summary only, not medical advice. Answers are generated from
     abstracts and may be incomplete or wrong. Check the cited papers, and ask a health professional about any
     personal decision.</div>
+
+  <div class="wake hidden" id="wake" role="status" aria-live="polite"></div>
 
   <form id="ask-form">
     <label class="sr" for="q">Research question</label>
@@ -98,6 +104,7 @@
       <p class="pmeta" id="details"></p>
     </details>
   </section>
+  <footer id="footer">Checking the service…</footer>
 </main>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -150,6 +157,7 @@ $("#ask-form").addEventListener("submit", async (e) => {
                                       body: JSON.stringify({ question, stream: true }) });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
+      if (res.status === 503) checkHealth();
       throw new Error(body.detail || `HTTP ${res.status}`);
     }
     const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
@@ -167,7 +175,7 @@ $("#ask-form").addEventListener("submit", async (e) => {
         else if (ev === "token") { text += data.text; $("#answer").textContent = text; }
         else if (ev === "done") {
           $("#answer").innerHTML = linkCitations(data.answer);
-          $("#status").textContent = data.degraded ? "No answer: the language models are unavailable." :
+          $("#status").textContent = data.degraded ? "No answer was written (see above); the papers are below." :
             ({answered: "Answered from the papers below.", insufficient_evidence: "The papers found do not answer this.",
               refused_scope: "Personal medical questions are not answered.", refused_injection: "Not answered."}[data.status] || data.status);
           showTimings(data.timings_ms, data);
@@ -181,6 +189,37 @@ $("#ask-form").addEventListener("submit", async (e) => {
     $("#ask").disabled = false; $("#answer").classList.remove("streaming");
   }
 });
+
+// Free hosts put an idle app to sleep. The server opens its port at once and loads models and the index in
+// the background; until then /healthz says "starting" and the page waits here.
+async function checkHealth() {
+  let body = {}, status = 0;
+  try { const r = await fetch("/healthz"); status = r.status; body = await r.json(); } catch (e) { status = 0; }
+  const ready = status === 200 || body.status === "degraded";
+  $("#ask").disabled = !ready;
+  if (body.status === "starting" || status === 0) {
+    $("#wake").classList.remove("hidden");
+    $("#wake").textContent = `Waking up: the demo was asleep and is loading its models and index` +
+      (body.uptime_s ? ` (${Math.round(body.uptime_s)} s so far).` : ".") + " This usually takes a minute or two.";
+    setTimeout(checkHealth, 3000);
+    return;
+  }
+  if (body.status === "failed") {
+    $("#wake").classList.remove("hidden");
+    $("#wake").textContent = "The service failed to start. Please try again later.";
+    return;
+  }
+  $("#wake").classList.add("hidden");
+  const v = body.versions || {};
+  const left = body.daily_answers_left;
+  $("#footer").textContent = [
+    v.app && `MedRAG ${v.app}` + (v.commit ? ` (${v.commit})` : ""),
+    v.index && `index ${v.index}`, v.embedder && `embedder ${v.embedder}`,
+    v.reranker && `reranker ${v.reranker}`, v.prompt && `prompt ${v.prompt}`, v.llm && `models ${v.llm}`,
+    left !== null && left !== undefined && `${left} new answers left today`,
+  ].filter(Boolean).join(" · ");
+}
+checkHealth();
 
 document.querySelectorAll("#feedback button").forEach((b) => b.addEventListener("click", async () => {
   if (!runId) return;
