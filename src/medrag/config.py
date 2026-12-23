@@ -269,6 +269,31 @@ class RAGSettings(BaseModel):
     """One JSON line per question answered. None: no trace."""
 
 
+class ServeSettings(BaseModel):
+    """The HTTP service (``medrag serve``)."""
+
+    providers: list[str] = Field(default_factory=lambda: ["groq", "nvidia", "gemini"])
+    """Language models tried in order for each answer; a provider whose key is missing is left out."""
+    llm_attempts: int = Field(default=2, ge=1)
+    """Tries per provider before moving to the next (the batch tools use ``llm.retry``)."""
+    breaker_failures: int = Field(default=3, ge=1)
+    breaker_reset_s: float = Field(default=60.0, gt=0)
+    rate_per_minute: float = Field(default=10.0, gt=0)
+    """Answers per client per minute (protects the free-tier language-model quota)."""
+    rate_burst: int = Field(default=5, ge=1)
+    answer_cache_items: int = Field(default=2048, ge=0)
+    answer_cache_ttl_s: float = Field(default=86400.0, gt=0)
+    query_vector_cache_items: int = Field(default=4096, ge=0)
+    semantic_cache_threshold: float | None = Field(default=None, ge=0, le=1)
+    """Serve the answer of an earlier question this similar (cosine). None: off (the default)."""
+    prepare_timeout_s: float = Field(default=60.0, gt=0)
+    """Guard + retrieval + rerank must finish within this."""
+    token_timeout_s: float = Field(default=60.0, gt=0)
+    """Longest wait for the next piece of the answer."""
+    feedback_path: Path = Path("artifacts/feedback/feedback.jsonl")
+    cors_origins: list[str] = Field(default_factory=list)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MEDRAG_",
@@ -286,6 +311,7 @@ class Settings(BaseSettings):
     index: IndexSettings = Field(default_factory=IndexSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     rag: RAGSettings = Field(default_factory=RAGSettings)
+    serve: ServeSettings = Field(default_factory=ServeSettings)
 
     # Secrets keep their usual names (no MEDRAG_ prefix) so they match each provider's docs.
     groq_api_key: SecretStr | None = Field(

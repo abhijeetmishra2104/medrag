@@ -30,6 +30,11 @@ train = [
     "accelerate>=1.16.0",
     "datasets>=5.2.0",
 ]
+serve = [
+    "fastapi>=0.168.4",
+    "prometheus-client>=0.27.0",
+    "uvicorn>=0.58.0",
+]
 
 [dependency-groups]
 dev = [
