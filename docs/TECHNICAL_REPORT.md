@@ -8,9 +8,10 @@ Every number below links to the section of [RESULTS.md](RESULTS.md) that holds i
 MedRAG answers research questions from 264,503 PubMed abstracts ([corpus build][corpus]). A hybrid
 first stage (dense `bge-base-en-v1.5` + BM25) feeds a medical cross-encoder (MedCPT) that re-orders the top
 30 chunks; six papers go to a free hosted language model, and code checks every citation. On 108 held-out
-answerable questions with every top-10 paper judged, the production pipeline reaches nDCG@10 0.880 and
-recall@20 0.880, against 0.866 and 0.836 for dense search alone; the recall@20 gain (+0.043, p 0.000 at three
-decimals) is the most reliable result in the project ([final_v1][final]). Answers score 0.875 for
+answerable questions with every top-20 paper judged, the production pipeline reaches nDCG@10 0.859 and
+recall@20 0.856, against 0.846 and 0.821 for dense search alone; the recall@20 gain (+0.035, p 0.013) is the
+most reliable result in the project ([final_v2][final2]). With labels pooled only to depth 10 the same gain
+had looked like +0.043; judging ranks 11–20 shrank it (section 5). Answers score 0.875 for
 correctness, with 25 of 26 unanswerable questions abstained on and 8 of 8 personal-advice questions refused
 ([R8][rows], [error analysis][errors]). Fine-tuning the embedder and distilling the reranker on 64,554
 synthetic queries did not beat the off-the-shelf models ([embedder][ft-emb], [reranker][ft-rr]), and that
@@ -53,8 +54,8 @@ human-reviewed.
 **Relevance labels.** Labels come from pooling: for each question, the top papers of every search method are
 graded 0/1/2 by a judge model from a third family. Each time a new method was added, every paper it put in a
 top 10 without a label was judged before any comparison. The label set grew from 3,443 (dense only) to 6,203
-(with BM25 and hybrid) to 8,672 (with reranking and the fine-tuned models) ([results intro, R1, R2,
-R10][rows]).
+(with BM25 and hybrid) to 8,672 (with reranking and the fine-tuned models), and to 9,944 when every paper in
+the final runs' top 20s was judged ([results intro, R1, R2, R10][rows], [final_v2][final2]).
 
 **Training data.** 24,000 passages sampled across topics, study types and years; a 4-billion-parameter open
 model on Kaggle wrote three queries for each (72,000; 11.13 GPU hours); rule checks kept 69,472 (96.5%); the
@@ -101,12 +102,17 @@ same pipeline runs behind a Gradio page for a free ZeroGPU host, where the reran
 - **Statistics.** 95% bootstrap intervals for every mean; paired bootstrap intervals and permutation p-values
   for every difference between two systems on the same questions.
 - **Discipline.** Every setting (model, depth, fusion weight, query transformations) is chosen on dev; test
-  is looked at once per decision. An ablation table adds one component per row ([final_v1][final]).
+  is looked at once per decision. An ablation table adds one component per row ([final_v2][final2]).
 - **Why pooling matters.** With the labels built for dense search only, dense retrieval scored recall@10
   0.910; with the labels after BM25 and hybrid were judged, the same system scored 0.822, and 0.769 after the
   later methods were judged ([R1, R2, R10][rows]). Nothing about dense search changed: the earlier labels
   simply did not know about relevant papers that only the newer methods found. Comparing a new method on the
   old labels would have punished it for those finds.
+- **Pool as deep as the metric.** Labels pooled to depth 10 cannot support recall@20: under them only 78.7%
+  of dense search's top 20 and 88.2% of the production system's had a label. Judging the rest (1,204 papers,
+  105 of them relevant) lowered every row and shrank the production gain over dense from +0.043 to +0.035
+  recall@20; the hybrid step's own gain (+0.025, p 0.006 → +0.014, p 0.173) stopped being significant
+  ([final_v1][final], [final_v2][final2]).
 - **The judge.** Nemotron 3 Ultra, a different family from the question writer (Gemini) and the answering
   model (gpt-oss). Against labels from a second, independent model on 50 answers: correctness kappa 0.841,
   faithfulness kappa 0.440 ([judge agreement][judge]). Correctness is trustworthy; faithfulness is lenient
@@ -119,18 +125,17 @@ same pipeline runs behind a Gradio page for a free ZeroGPU host, where the reran
 
 ## 6. Results
 
-**Retrieval, test split** ([final_v1][final]; 108 questions, 8,672 labels, judged@10 = 1.000):
+**Retrieval, test split** ([final_v2][final2]; 108 questions, 9,944 labels, every top-20 paper judged):
 
 | System | nDCG@10 | Recall@10 | Recall@20 | Δ recall@20 vs dense |
 |---|---|---|---|---|
-| dense (bge-base) | 0.866 | 0.768 | 0.836 | — |
-| + BM25, weighted hybrid | 0.870 | 0.769 | 0.862 | +0.025 [+0.008, +0.044], p 0.006 |
-| + MedCPT rerank @30 | 0.880 | 0.794 | 0.880 | +0.043 [+0.022, +0.066], p 0.000 |
+| dense (bge-base) | 0.846 | 0.727 | 0.821 | — |
+| + BM25, weighted hybrid | 0.850 | 0.727 | 0.835 | +0.014 [−0.005, +0.034], p 0.173 |
+| + MedCPT rerank @30 | 0.859 | 0.750 | 0.856 | +0.035 [+0.008, +0.063], p 0.013 |
 
-The nDCG@10 gain over dense (+0.014, p 0.145) is not significant: the first papers were already mostly right
-(MRR@10 0.995 for the production row, [R11][rows]). The reliable gain is deeper: more relevant papers inside
-the top 20 that the answer step can use. The earlier ablation, scored before the last round of labels, showed the same pattern
-(recall@20 +0.043, p 0.000; [retrieval_v1][retrieval-v1]).
+The nDCG@10 gain over dense (+0.013, p 0.160) is not significant: the top of the ranking barely moves. The
+reliable gain is deeper, more relevant papers inside the top 20 that the answer step can use, and it only
+becomes significant once the reranker is added; fusion alone is not significant on these labels.
 
 **Answers, test split** ([R8, R9][rows]):
 
@@ -176,10 +181,10 @@ From the per-question files of the production configuration ([error analysis][er
 |---|---|---|
 | General-purpose rerankers | bge-reranker-base @50 −0.039 nDCG@10 (p 0.004), MiniLM @50 −0.051 (p < 0.001) vs no reranking; only MedCPT, trained on PubMed searches, helped | [reranker choice][rerank-choice] |
 | Query rewriting (abbreviations, LLM rewrite, HyDE) | nDCG@10 −0.001, −0.030, −0.033 vs hybrid on dev, none significant; one rewrite call took 57.5–114.6 s on the free tier | [query_dev][query-dev], [time per stage][stages] |
-| Multi-query (several rewrites, fused) | helped recall@20 on dev (+0.042, p 0.021) but not on test after reranking (+0.002 nDCG@10, p 0.505; recall@20 −0.004) | [query_dev][query-dev], [final_v1][final] |
+| Multi-query (several rewrites, fused) | helped recall@20 on dev (+0.042, p 0.021) but not on test after reranking (+0.002 nDCG@10, p 0.493; recall@20 +0.000) | [query_dev][query-dev], [final_v2][final2] |
 | Moving reviews and trials up | nDCG@10 −0.029 (3 places, p 0.009) and −0.050 (5 places, p 0.000) on dev | [evidence_dev][evidence-dev] |
-| Fine-tuned embedder (8 runs, 64,554 synthetic queries) | best run +0.007 nDCG@10 in the pipeline (p 0.143); TREC-COVID −0.0443 (p 0.005); more data made the dev score worse (5,000 rows +0.0121, all 64,554 −0.0098) | [fine-tuned embedder][ft-emb], [final_v1][final] |
-| Distilled reranker (MiniLM 22M–33M from MedCPT 110M) | training added +0.020 over the untrained student, but the best is −0.014 nDCG@10 (p 0.036) and −0.017 recall@20 (p 0.002) below MedCPT on test | [fine-tuned reranker][ft-rr], [final_v1][final] |
+| Fine-tuned embedder (8 runs, 64,554 synthetic queries) | best run +0.006 nDCG@10 in the pipeline (p 0.166); TREC-COVID −0.0443 (p 0.005); more data made the dev score worse (5,000 rows +0.0121, all 64,554 −0.0098) | [fine-tuned embedder][ft-emb], [final_v2][final2] |
+| Distilled reranker (MiniLM 22M–33M from MedCPT 110M) | training added +0.020 over the untrained student, but the best is −0.014 nDCG@10 (p 0.038) and −0.020 recall@20 (p 0.000) below MedCPT on test | [fine-tuned reranker][ft-rr], [final_v2][final2] |
 | Semantic answer cache | near-miss questions ("adults over 75" vs "under 75") were closer (cosine up to 0.989) than true paraphrases (median 0.900): off by default | [serving][serving] |
 
 The fine-tuning results have one likely explanation, visible in the learning curve: the models learned the
@@ -209,7 +214,7 @@ fine-tuning) run on free Kaggle notebooks driven by the scripts in `scripts/kagg
 
 [rows]: RESULTS.md#retrieval-and-answer-quality-own-question-set
 [final]: RESULTS.md#final_v1-test-split-142-questions
-[retrieval-v1]: RESULTS.md#retrieval_v1-test-split-142-questions
+[final2]: RESULTS.md#final_v2-test-split-142-questions
 [query-dev]: RESULTS.md#query_dev-dev-split-94-questions
 [evidence-dev]: RESULTS.md#evidence_dev-dev-split-94-questions
 [stages]: RESULTS.md#time-per-stage-apple-m3-8-gb-measured-separately

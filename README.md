@@ -8,8 +8,8 @@ Ask a research question; get a short answer from 264,503 PubMed abstracts (96.6%
 claim cites a paper, or a plain "the papers do not answer this". Built and measured on an 8 GB laptop and
 free tiers, at zero cost.
 
-- **Retrieval:** keyword + dense search and a PubMed-trained reranker find 88% of the relevant papers in the
-  top 20 on held-out questions; dense search alone finds 84% (p < 0.001).
+- **Retrieval:** keyword + dense search and a PubMed-trained reranker find 86% of the relevant papers in the
+  top 20 on held-out questions; dense search alone finds 82% (p 0.013).
 - **Answers:** correctness 0.875 on 142 held-out questions; 25 of 26 unanswerable questions declined; 8 of 8
   personal-advice questions refused. Code checks that every `[n]` points to a paper the model was given.
 - **Negative results kept:** fine-tuning my own embedder and reranker, query rewriting and HyDE were built,
@@ -44,17 +44,17 @@ deploy/zerogpu/app.py` (needs the index built as in [Quick start](#quick-start-a
 Held-out test split of the project's own question set (142 questions: 108 answerable, 26 unanswerable, 8
 personal advice; the 108 carry the retrieval metrics). Every setting was chosen on a separate dev split first;
 these numbers are the single test look. Before any comparison, the judge model graded every paper any method
-put in a top 10 (8,672 relevance labels), so no method is marked wrong for finding papers that earlier methods
-missed. Values with 95%
+put in a top 20 (9,944 relevance labels), so no method is marked wrong for finding papers that earlier methods
+missed. (Labels pooled only to depth 10 had overstated the gain below; see final_v2's notes.) Values with 95%
 bootstrap intervals and paired permutation p-values are in [docs/RESULTS.md](docs/RESULTS.md).
 
-**Retrieval** ([Ablation summary, final_v1](docs/RESULTS.md#final_v1-test-split-142-questions)):
+**Retrieval** ([Ablation summary, final_v2](docs/RESULTS.md#final_v2-test-split-142-questions)):
 
 | System | nDCG@10 | Recall@10 | Recall@20 | Recall@20 vs dense |
 |---|---|---|---|---|
-| Dense search (`bge-base-en-v1.5`) | 0.866 | 0.768 | 0.836 | — |
-| + BM25, weighted hybrid | 0.870 | 0.769 | 0.862 | +0.025 (p 0.006) |
-| + MedCPT cross-encoder over the top 30 (**production**) | **0.880** | **0.794** | **0.880** | **+0.043 (p < 0.001)** |
+| Dense search (`bge-base-en-v1.5`) | 0.846 | 0.727 | 0.821 | — |
+| + BM25, weighted hybrid | 0.850 | 0.727 | 0.835 | +0.014 (p 0.173) |
+| + MedCPT cross-encoder over the top 30 (**production**) | **0.859** | **0.750** | **0.856** | **+0.035 (p 0.013)** |
 
 **Answers** (production pipeline: hybrid + MedCPT, six papers to `openai/gpt-oss-120b`, an open-weight model
 served free by Groq; row R8 in [docs/RESULTS.md](docs/RESULTS.md#retrieval-and-answer-quality-own-question-set);
@@ -105,10 +105,10 @@ Built, measured, and left out (details in [docs/RESULTS.md](docs/RESULTS.md)):
 | Tried | Result | Where measured |
 |---|---|---|
 | General rerankers (MS MARCO MiniLM, bge-reranker-base) | made rankings worse than no reranking; only the PubMed-trained MedCPT helped | dev |
-| Query rewriting by a language model, HyDE, abbreviation expansion, multi-query | nDCG@10 −0.030, −0.033, −0.001 on dev (none significant); multi-query +0.002 on test (p 0.505) for an extra model call per question | dev, test |
+| Query rewriting by a language model, HyDE, abbreviation expansion, multi-query | nDCG@10 −0.030, −0.033, −0.001 on dev (none significant); multi-query +0.002 on test (p 0.493) for an extra model call per question | dev, test |
 | Moving reviews and trials up the ranking | nDCG@10 −0.050 (p < 0.001) | dev |
-| Fine-tuning the embedder on 64,554 synthetic queries (8 runs) | +0.007 nDCG@10 in the pipeline (p 0.143), −0.044 on TREC-COVID (p 0.005): kept the base model ([model card](docs/MODEL_CARD_EMBEDDER.md)) | test, BEIR |
-| Distilling MedCPT (110M parameters) into MiniLM rerankers (22M–33M; 4 runs) | −0.014 nDCG@10 vs MedCPT (p 0.036): kept MedCPT ([model card](docs/MODEL_CARD_RERANKER.md)) | test |
+| Fine-tuning the embedder on 64,554 synthetic queries (8 runs) | +0.006 nDCG@10 in the pipeline (p 0.166), −0.044 on TREC-COVID (p 0.005): kept the base model ([model card](docs/MODEL_CARD_EMBEDDER.md)) | test, BEIR |
+| Distilling MedCPT (110M parameters) into MiniLM rerankers (22M–33M; 4 runs) | −0.014 nDCG@10 vs MedCPT (p 0.038): kept MedCPT ([model card](docs/MODEL_CARD_RERANKER.md)) | test |
 
 The fine-tuning data (67,984 synthetic queries with screened hard negatives) is described in
 [docs/TRAINING_DATA_CARD.md](docs/TRAINING_DATA_CARD.md); the full write-up is
