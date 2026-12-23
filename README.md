@@ -21,6 +21,25 @@ uv run medrag doctor    # check the machine and the configuration
 make test lint          # unit tests (no network) and lint
 ```
 
+## Quick start: a small working system
+
+From a fresh clone to a cited answer over 2,000 abstracts, with Docker running and a free Groq key in `.env`:
+
+```bash
+make install && cp .env.example .env    # add GROQ_API_KEY
+make qdrant-up
+uv run medrag ingest --limit 2000       # download one PubMed baseline file, keep 2,000 abstracts
+uv run medrag chunk
+uv run medrag embed                     # about 2.5 minutes on an Apple M3
+uv run medrag index
+uv run medrag bm25-index
+uv run medrag ask "What are recent findings on physical activity and depression in older adults?"
+```
+
+Measured on a fresh clone (Apple M3, 8 GB, uv and model caches already filled): 314 s in total, of which
+ingest 64 s, embedding 2,228 chunks 158 s, the answer 15 s. The full corpus needs a GPU for embedding (about
+40 minutes on a free Kaggle T4, `scripts/kaggle_embed.py`).
+
 ## Language-model client
 
 All language-model calls go through one `LLMClient`. The provider is chosen in `configs/default.yaml`
