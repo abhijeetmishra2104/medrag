@@ -19,6 +19,9 @@ on:
         description: Also run the evaluation gate with these settings (quality on the fixture)
         type: boolean
         default: false
+      quality_depth:
+        description: Rerank depth for that gate run
+        default: "30"
 
 permissions:
   contents: read
@@ -53,6 +56,8 @@ jobs:
             ${{ inputs.model && format('--model "{0}"', inputs.model) || '' }}
       - name: Gate metrics with these settings
         if: inputs.quality
+        env:
+          MEDRAG_RETRIEVAL__RERANK__DEPTH: ${{ inputs.quality_depth }}
         run: uv run medrag eval gate run --out artifacts/gate/report.json || true
       - uses: actions/upload-artifact@v4
         with:
