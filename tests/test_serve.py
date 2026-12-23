@@ -317,3 +317,25 @@ def test_busy_server_answers_503_instead_of_piling_up_work():
             gate.set()
             assert first.result().status_code == 200
     assert second.status_code == 503 and second.headers["retry-after"] == "5"
+
+
+def test_chain_moves_a_rate_limited_provider_behind_free_ones():
+    class Waiting(FakeClient):
+        def expected_wait(self, messages, params):
+            return 40.0
+
+    slow, free = Waiting("groq/m"), FakeClient("nvidia/m")
+    chain = ProviderChain([slow, free], max_wait_s=5)
+    text = "".join(chain.stream([{"role": "user", "content": "q"}]))
+    assert chain.last_provider == "nvidia/m" and slow.calls == 0 and text.strip()
+    assert "moved back" in chain.errors[0]
+
+
+def test_llm_rate_limiter_expected_wait_takes_nothing():
+    from medrag.llm.retry import RateLimiter as LLMLimiter
+
+    t = [0.0]
+    lim = LLMLimiter(60, burst=2, clock=lambda: t[0], sleep=lambda s: None)
+    assert lim.expected_wait(2) == 0.0 and lim.expected_wait(2) == 0.0
+    lim.acquire(2)
+    assert lim.expected_wait(1) == 1.0

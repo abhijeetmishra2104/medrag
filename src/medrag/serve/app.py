@@ -84,6 +84,7 @@ class Service:
     health: Callable[[], dict[str, Any]] = lambda: {}
     retrieval_slots: int = 1
     queue_timeout_s: float = 20.0
+    llm_disk_cache: bool = True
     _slots: asyncio.Semaphore | None = None
 
     async def run_model_work(self, fn: Callable[..., Any], *args: Any) -> Any:
@@ -134,12 +135,24 @@ def done_payload(result: RAGResult, cached: str = "miss", degraded: bool = False
         "degraded": degraded,
         "citations": [{"number": c.number, "pmid": c.pmid} for c in result.citations],
         "issues": result.issues,
+        "warnings": result.warnings,
         "model": result.model,
         "usage": result.usage,
         "timings_ms": result.timings_ms,
         "cache": cached,
         "notice": NOTICE,
     }
+
+
+def support_check(result: RAGResult) -> list[str]:
+    """Output guardrail: cited sentences sharing few content words with the passages they cite."""
+    if result.status != "answered":
+        return []
+    texts = {p.number: f"{p.title} {p.text}" for p in result.passages}
+    return [
+        f"weakly supported: {w['sentence']!r} cites {w['cited']}, word overlap {w['overlap']}"
+        for w in unsupported_sentences(result.answer, texts)
+    ]
 
 
 def _sse(event: str, data: dict[str, Any]) -> bytes:
@@ -174,6 +187,7 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
                 "degraded": False,
                 "citations": [],
                 "issues": [f"prompt injection in the question: {inj.matched!r}"],
+                "warnings": [],
                 "model": None,
                 "usage": {},
                 "timings_ms": {"total": round((time.perf_counter() - t0) * 1000, 1)},
@@ -225,7 +239,11 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
         parts: list[str] = []
         first_at: float | None = None
         t_gen = time.perf_counter()
-        pieces = iterate_in_threadpool(svc.chain.stream(prep.messages, **pipe.generation_params()))
+        pieces = iterate_in_threadpool(
+            svc.chain.stream(
+                prep.messages, use_cache=svc.llm_disk_cache, **pipe.generation_params()
+            )
+        )
         degraded = False
         try:
             while True:
@@ -254,17 +272,15 @@ async def answer_events(svc: Service, question: str) -> AsyncIterator[tuple[str,
             name = svc.chain.last_provider or "?"
             provider, _, model = name.partition("/")
             response = LLMResponse(text="".join(parts), provider=provider, model=model or "?")
-            result = await run_in_threadpool(pipe.complete, prep, response)
-            if result.status == "answered":
-                texts = {p.number: f"{p.title} {p.text}" for p in result.passages}
-                weak = unsupported_sentences(result.answer, texts)
-                if weak:
-                    m.guard.labels("weakly_supported_sentence").inc(len(weak))
-                    result.issues.append(
-                        f"sentences with little word overlap with their sources: {weak}"
-                    )
+            result = await run_in_threadpool(
+                lambda: pipe.complete(prep, response, checks=(support_check,))
+            )
+            weak = sum(w.startswith("weakly supported") for w in result.warnings)
+            if weak:
+                m.guard.labels("weakly_supported_sentence").inc(weak)
         done = done_payload(result, degraded=degraded)
-        if not degraded and result.status in ("answered", "insufficient_evidence") and result.ok:
+        cacheable = ("answered", "insufficient_evidence", "personal_advice")
+        if not degraded and result.status in cacheable and result.ok:
             entry = {"passages": passages, "done": done}
             svc.answers.put(key, entry)
             if svc.semantic is not None:
@@ -470,7 +486,9 @@ def build_service(settings=None) -> Service:
         clients.append(c)
         names[c.provider.name] = c.provider.model
     chain = ProviderChain(
-        clients, {c.name: CircuitBreaker(sv.breaker_failures, sv.breaker_reset_s) for c in clients}
+        clients,
+        {c.name: CircuitBreaker(sv.breaker_failures, sv.breaker_reset_s) for c in clients},
+        max_wait_s=sv.max_llm_wait_s,
     )
     pipeline = build_pipeline(
         s, retriever=SanitisingRetriever(retriever), llm=clients[0] if clients else None
@@ -512,6 +530,7 @@ def build_service(settings=None) -> Service:
         feedback_path=sv.feedback_path,
         token_timeout_s=sv.token_timeout_s,
         retrieval_slots=sv.retrieval_slots,
+        llm_disk_cache=sv.llm_disk_cache,
         queue_timeout_s=sv.queue_timeout_s,
         health=health,
     )

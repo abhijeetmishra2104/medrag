@@ -93,6 +93,13 @@ class RateLimiter:
         self._last = clock()
         self._lock = threading.Lock()
 
+    def expected_wait(self, cost: float = 1.0) -> float:
+        """Seconds :meth:`acquire` would sleep for ``cost`` right now (takes nothing)."""
+        cost = min(cost, self.capacity)
+        with self._lock:
+            tokens = min(self.capacity, self._tokens + (self._clock() - self._last) * self.rate)
+            return 0.0 if tokens >= cost else (cost - tokens) / self.rate
+
     def acquire(self, cost: float = 1.0) -> float:
         """Take ``cost`` tokens, sleeping if needed. Returns how long we slept."""
         cost = min(cost, self.capacity)  # a single huge call must still be allowed through

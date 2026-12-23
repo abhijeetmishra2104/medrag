@@ -143,6 +143,13 @@ class LLMClient:
             self.cache.put(key, self._request_record(messages, merged), response)
         return response
 
+    def expected_wait(self, messages: list[Message], params: dict[str, Any]) -> float:
+        """Seconds our own rate limiters would make the next call wait (0 when free to go)."""
+        wait = self.limiter.expected_wait() if self.limiter is not None else 0.0
+        if self.token_limiter is not None:
+            wait = max(wait, self.token_limiter.expected_wait(estimate_tokens(messages, params)))
+        return wait
+
     def stream(
         self, prompt: str | list[Message], *, use_cache: bool = True, **params: Any
     ) -> Iterator[str]:

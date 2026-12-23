@@ -274,6 +274,8 @@ class ServeSettings(BaseModel):
 
     providers: list[str] = Field(default_factory=lambda: ["groq", "nvidia", "gemini"])
     """Language models tried in order for each answer; a provider whose key is missing is left out."""
+    max_llm_wait_s: float = Field(default=5.0, ge=0)
+    """A provider whose own rate limiter would wait longer than this goes behind the others."""
     llm_attempts: int = Field(default=2, ge=1)
     """Tries per provider before moving to the next (the batch tools use ``llm.retry``)."""
     breaker_failures: int = Field(default=3, ge=1)
@@ -286,6 +288,9 @@ class ServeSettings(BaseModel):
     query_vector_cache_items: int = Field(default=4096, ge=0)
     semantic_cache_threshold: float | None = Field(default=None, ge=0, le=1)
     """Serve the answer of an earlier question this similar (cosine). None: off (the default)."""
+    llm_disk_cache: bool = True
+    """Reuse replies from the language-model client's disk cache (shared with the evaluation tools).
+    Off for load tests, so they measure real model calls."""
     retrieval_slots: int = Field(default=1, ge=1)
     """Retrievals (embed + search + rerank) running at once. More than the CPU cores can feed makes every
     request slower; on the 8 GB laptop two at once already collapsed (see the load test)."""

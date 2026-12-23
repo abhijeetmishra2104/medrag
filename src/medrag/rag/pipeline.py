@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -102,6 +102,8 @@ class RAGResult:
     cached: bool = False
     raw_output: str = ""
     issues: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    """Things worth a look that do not make the answer invalid (for example a weakly supported sentence)."""
     """Everything that went wrong: invalid citations, format errors, a reply cut off, an LLM error."""
     scope: ScopeDecision | None = None
     created_at: str = ""
@@ -153,6 +155,7 @@ class RAGResult:
                 "uncited_answer": self.check.uncited_answer,
             },
             "issues": self.issues,
+            "warnings": self.warnings,
             "ok": self.ok,
             "timings_ms": self.timings_ms,
         }
@@ -257,9 +260,16 @@ class RAGPipeline:
         return params
 
     def complete(
-        self, prep: Prepared, response: LLMResponse | None = None, *, error: str | None = None
+        self,
+        prep: Prepared,
+        response: LLMResponse | None = None,
+        *,
+        error: str | None = None,
+        checks: Sequence[Callable[[RAGResult], list[str]]] = (),
     ) -> RAGResult:
-        """Stage 6 (parse and check citations) on the model's reply, then log and trace the run."""
+        """Stage 6 (parse and check citations) on the model's reply, then log and trace the run.
+        ``checks`` run on the parsed result before the trace is written; what they return is added to
+        ``warnings``."""
         result = prep.result
         try:
             if error is not None:
@@ -267,6 +277,8 @@ class RAGPipeline:
                 result.issues.append(f"language model call failed: {error}")
             elif response is not None:
                 self._read_response(result, response)
+                for check in checks:
+                    result.warnings.extend(check(result))
         finally:
             result.timings_ms["total"] = round((time.perf_counter() - prep.start) * 1000, 1)
             self._finish(result)

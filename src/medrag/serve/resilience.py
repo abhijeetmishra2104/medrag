@@ -60,8 +60,14 @@ class AllProvidersFailed(LLMError):
 class ProviderChain:
     """Streams a reply from the first provider that works. ``clients`` have ``.name`` and ``.stream``."""
 
-    def __init__(self, clients: Sequence[Any], breakers: dict[str, CircuitBreaker] | None = None):
+    def __init__(
+        self,
+        clients: Sequence[Any],
+        breakers: dict[str, CircuitBreaker] | None = None,
+        max_wait_s: float = 5.0,
+    ):
         self.clients = list(clients)
+        self.max_wait_s = max_wait_s
         self.breakers = breakers or {c.name: CircuitBreaker() for c in self.clients}
         self.last_provider: str | None = None
         self.errors: list[str] = []
@@ -70,7 +76,7 @@ class ProviderChain:
         self, messages: list[Message], *, use_cache: bool = True, **params: Any
     ) -> Iterator[str]:
         self.errors = []
-        for client in self.clients:
+        for client in self._order(messages, params):
             breaker = self.breakers[client.name]
             if not breaker.allow():
                 self.errors.append(f"{client.name}: skipped (circuit open)")
@@ -97,6 +103,24 @@ class ProviderChain:
             breaker.success()
             return
         raise AllProvidersFailed("; ".join(self.errors) or "no language model configured")
+
+    def _order(self, messages: list[Message], params: dict[str, Any]) -> list[Any]:
+        """Providers in configured order, except that one whose own rate limiter would make us wait more
+        than ``max_wait_s`` (for example Groq's 8,000 tokens per minute after two answers) moves behind
+        the providers that can start now. If all must wait, the shortest wait goes first."""
+        waits = []
+        for i, c in enumerate(self.clients):
+            est = getattr(c, "expected_wait", None)
+            try:
+                w = float(est(messages, params)) if est is not None else 0.0
+            except Exception:  # an estimate must never block an answer
+                w = 0.0
+            waits.append((w > self.max_wait_s, w if w > self.max_wait_s else 0.0, i, c))
+        waits.sort(key=lambda t: (t[0], t[1], t[2]))
+        for late, w, _, c in waits:
+            if late:
+                self.errors.append(f"{c.name}: moved back (own rate limit, about {w:.0f} s wait)")
+        return [t[3] for t in waits]
 
     def states(self) -> dict[str, str]:
         return {name: b.state for name, b in self.breakers.items()}
